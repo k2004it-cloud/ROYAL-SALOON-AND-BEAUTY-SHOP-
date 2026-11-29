@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, Minus, X, AlertTriangle } from 'lucide-react';
+import { Plus, Minus, X, AlertTriangle, Pencil, Trash2 } from 'lucide-react';
 import type { CatalogItem } from '../types';
 import { formatKsh } from '../api/client';
 import { StatusBadge } from './StatusBadge';
@@ -18,6 +18,8 @@ interface CatalogViewProps {
     stock_qty: number;
   }) => Promise<void>;
   onUpdateCommissionRate: (id: string, commissionRate: number) => Promise<void>;
+  onUpdateItem: (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rate: number; duration_min: number }) => Promise<void>;
+  onDeleteItem: (id: string) => Promise<void>;
   onAdjustStock: (id: string, stockDelta: number) => Promise<void>;
 }
 
@@ -33,10 +35,14 @@ export function CatalogView({
   catalog,
   onCreateItem,
   onUpdateCommissionRate,
+  onUpdateItem,
+  onDeleteItem,
   onAdjustStock,
 }: CatalogViewProps) {
   const [tab, setTab] = useState<'service' | 'product'>(initialTab);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
+  const [deletingItem, setDeletingItem] = useState('');
 
   const [kind, setKind] = useState<'service' | 'product'>('service');
   const [category, setCategory] = useState('Hair & Styling');
@@ -66,6 +72,7 @@ export function CatalogView({
   );
 
   const openModal = (defaultKind: 'service' | 'product') => {
+    setEditingItem(null);
     setKind(defaultKind);
     setCategory(defaultKind === 'service' ? 'Hair & Styling' : 'Retail Products');
     setName('');
@@ -78,12 +85,30 @@ export function CatalogView({
     setModalOpen(true);
   };
 
+  const openEditModal = (item: CatalogItem) => {
+    setEditingItem(item);
+    setKind('service');
+    setCategory(item.category);
+    setName(item.name);
+    setDescription(item.description);
+    setPriceKsh(String(item.price_ksh));
+    setDurationMin(String(item.duration_min));
+    setCommissionRate(String(Number((item.commission_rate * 100).toFixed(2))));
+    setFormError('');
+    setModalOpen(true);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
     setSaving(true);
     try {
-      await onCreateItem({
+      if (editingItem) {
+        await onUpdateItem(editingItem.id, {
+          category, name, description, price_ksh: Number(priceKsh),
+          commission_rate: Number(commissionRate), duration_min: Number(durationMin),
+        });
+      } else await onCreateItem({
         kind,
         category: kind === 'product' ? 'Retail Products' : category,
         name,
@@ -99,6 +124,19 @@ export function CatalogView({
       setFormError(err instanceof Error ? err.message : 'Unable to add item.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const deleteService = async (item: CatalogItem) => {
+    if (!window.confirm(`Delete the service “${item.name}”? It will be removed from the active service menu.`)) return;
+    setDeletingItem(item.id);
+    setCommissionError('');
+    try {
+      await onDeleteItem(item.id);
+    } catch (error) {
+      setCommissionError(error instanceof Error ? error.message : 'Unable to delete this service.');
+    } finally {
+      setDeletingItem('');
     }
   };
 
@@ -231,6 +269,7 @@ export function CatalogView({
                 <th className="py-3.5 px-5 text-right">Unit Price</th>
                 {tab === 'service' && <th className="py-3.5 px-5 text-right">Commission</th>}
                 {tab === 'product' && <th className="py-3.5 px-5 text-right">Adjust Stock</th>}
+                {tab === 'service' && <th className="py-3.5 px-5 text-right">Manage</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E1E7F0] text-sm">
@@ -301,6 +340,12 @@ export function CatalogView({
                         </div>
                       </td>
                     )}
+                    {tab === 'service' && <td className="py-3 px-5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
+                        <button type="button" onClick={() => openEditModal(item)} className="h-9 px-3 rounded-lg border border-[#DDE6F1] text-xs font-semibold text-[#0B5ED7] inline-flex items-center gap-1.5"><Pencil className="h-3.5 w-3.5" /> Edit</button>
+                        <button type="button" onClick={() => void deleteService(item)} disabled={deletingItem === item.id} className="h-9 px-3 rounded-lg border border-red-200 text-xs font-semibold text-red-700 inline-flex items-center gap-1.5 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /> {deletingItem === item.id ? 'Deleting…' : 'Delete'}</button>
+                      </div>
+                    </td>}
                   </tr>
                 );
               })}
@@ -315,7 +360,7 @@ export function CatalogView({
           <div className="salon-sheet rounded-2xl w-full max-w-lg p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-[#E1E7F0] pb-4">
               <h2 className="font-serif-editorial text-2xl font-semibold text-[#14213D]">
-                {kind === 'service' ? 'Add Salon Service' : 'Add Retail Product'}
+                {editingItem ? 'Edit Salon Service' : kind === 'service' ? 'Add Salon Service' : 'Add Retail Product'}
               </h2>
               <button
                 type="button"
@@ -334,7 +379,7 @@ export function CatalogView({
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              {!editingItem && <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => setKind('service')}
@@ -357,7 +402,7 @@ export function CatalogView({
                 >
                   Retail Product
                 </button>
-              </div>
+              </div>}
 
               <div>
                 <label className="block text-xs font-semibold text-[#344054] mb-1.5">
@@ -473,7 +518,7 @@ export function CatalogView({
                   disabled={saving}
                   className="h-11 px-5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-sm font-semibold disabled:opacity-60"
                 >
-                  {saving ? 'Saving...' : 'Save Item'}
+                  {saving ? 'Saving...' : editingItem ? 'Save Changes' : 'Save Item'}
                 </button>
               </div>
             </form>

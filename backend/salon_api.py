@@ -3982,6 +3982,23 @@ class SalonHandler(BaseHTTPRequestHandler):
                     conn.commit()
                     self._send_json(200, {"deleted": True, "id": apt_id})
                     return
+                if path.startswith("/api/catalog/"):
+                    if user["role"] not in {"admin", "superadmin"}:
+                        self._send_json(403, {"error": "Only administrators can delete catalog services."})
+                        return
+                    item_id = path.split("/")[-1]
+                    existing = conn.execute("SELECT id, kind, active FROM catalog_items WHERE id = ?", (item_id,)).fetchone()
+                    if not existing or not existing["active"]:
+                        self._send_json(404, {"error": "Active catalog item was not found."})
+                        return
+                    if existing["kind"] != "service":
+                        self._send_json(400, {"error": "Only services can be deleted from this menu."})
+                        return
+                    conn.execute("UPDATE catalog_items SET active = 0 WHERE id = ?", (item_id,))
+                    _record_audit_event(conn, user, "delete", "catalog_item", "Service removed from the active menu.", item_id)
+                    conn.commit()
+                    self._send_json(200, {"deleted": True, "id": item_id})
+                    return
                 self._send_json(404, {"error": f"Unknown endpoint: {path}"})
             except Exception as exc:
                 self._send_json(500, {"error": str(exc)})

@@ -387,6 +387,10 @@ export const salonApi = {
     });
   },
 
+  deleteCatalogItem(id: string): Promise<{ deleted: boolean; id: string }> {
+    return apiRequest(`/api/catalog/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
   inventoryReports(): Promise<{ reports: InventoryReport[] }> {
     return apiRequest('/api/inventory/reports');
   },

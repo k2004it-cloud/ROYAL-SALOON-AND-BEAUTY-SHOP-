@@ -550,6 +550,18 @@ export default function App() {
     showToast('Service commission rate updated');
   };
 
+  const handleUpdateCatalogItem = async (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rate: number; duration_min: number }) => {
+    await salonApi.updateCatalogItem(id, payload);
+    await refreshData(businessDate);
+    showToast('Service updated');
+  };
+
+  const handleDeleteCatalogItem = async (id: string) => {
+    await salonApi.deleteCatalogItem(id);
+    await refreshData(businessDate);
+    showToast('Service deleted');
+  };
+
   const handleAdjustStock = async (id: string, stockDelta: number) => {
     await salonApi.updateCatalogItem(id, { stock_delta: stockDelta });
     await refreshData(businessDate);
@@ -965,6 +977,8 @@ export default function App() {
               catalog={data.catalog}
               onCreateItem={handleCreateCatalogItem}
               onUpdateCommissionRate={handleUpdateServiceCommission}
+              onUpdateItem={handleUpdateCatalogItem}
+              onDeleteItem={handleDeleteCatalogItem}
               onAdjustStock={handleAdjustStock}
             />
           )}
@@ -976,6 +990,8 @@ export default function App() {
                 catalog={data.catalog}
                 onCreateItem={handleCreateCatalogItem}
                 onUpdateCommissionRate={handleUpdateServiceCommission}
+                onUpdateItem={handleUpdateCatalogItem}
+                onDeleteItem={handleDeleteCatalogItem}
                 onAdjustStock={handleAdjustStock}
               />
               <InventoryReportsView />
