@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Activity, Bell, CalendarDays, CheckCircle2, CircleDollarSign, Clock3, LockKeyhole, PackageSearch, Search, ShoppingBag, UsersRound, WalletCards } from 'lucide-react';
+import { Activity, Bell, CalendarDays, CheckCircle2, CircleDollarSign, Clock3, LockKeyhole, PackageSearch, Search, ShoppingBag, UsersRound, WalletCards, Plus } from 'lucide-react';
 import type { Appointment, AppointmentStatus, CatalogItem, Client, EmployeeDashboard, EmployeeEarningsReport, InventoryReport, InventoryReportType, StaffUser, Stylist, WorkspaceTab } from '../types';
 import { formatKsh, salonApi } from '../api/client';
 import { StatusBadge } from './StatusBadge';
@@ -18,6 +18,9 @@ interface EmployeePagesProps {
   onNavigate: (tab: WorkspaceTab) => void;
   onUpdateAppointment: (id: string, payload: Partial<{ status: AppointmentStatus }>) => Promise<void>;
   onOpenPosForClient: (clientId: string) => void;
+  onSelectService: (service: CatalogItem, stylistId: string) => void;
+  onCreateClient: (payload: { name: string; phone: string; email?: string }) => Promise<void>;
+  onAdjustLoyalty: (clientId: string, delta: number) => Promise<void>;
   onProfileUpdated: (user: StaffUser) => void;
   onReportInventory: (payload: { catalog_item_id: string; report_type: InventoryReportType; quantity: number; note: string }) => Promise<void>;
 }
@@ -39,8 +42,16 @@ function EmptyCard({ text }: { text: string }) {
   return <div className="salon-card col-span-full rounded-2xl px-5 py-10 text-center text-sm font-semibold text-[#64748B]">{text}</div>;
 }
 
-export function EmployeePages({ tab, appointments, clients, catalog, stylists, user, dashboard, date, onNavigate, onUpdateAppointment, onOpenPosForClient, onProfileUpdated, onReportInventory }: EmployeePagesProps) {
+export function EmployeePages({ tab, appointments, clients, catalog, stylists, user, dashboard, date, onNavigate, onUpdateAppointment, onOpenPosForClient, onSelectService, onCreateClient, onAdjustLoyalty, onProfileUpdated, onReportInventory }: EmployeePagesProps) {
   const [search, setSearch] = useState('');
+  const [showNewClient, setShowNewClient] = useState(false);
+  const [newClientName, setNewClientName] = useState('');
+  const [newClientPhone, setNewClientPhone] = useState('');
+  const [newClientEmail, setNewClientEmail] = useState('');
+  const [selectedExistingClientId, setSelectedExistingClientId] = useState('');
+  const [clientFormError, setClientFormError] = useState('');
+  const [clientSaving, setClientSaving] = useState(false);
+  const [loyaltyBusy, setLoyaltyBusy] = useState('');
   const [passwordNotice, setPasswordNotice] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -83,6 +94,19 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
   const stylist = stylists.find((item) => item.id === user.stylist_id);
   const serviceItems = catalog.filter((item) => item.kind === 'service');
   const visibleClients = clients.filter((client) => (client.name + ' ' + client.phone).toLowerCase().includes(search.toLowerCase()));
+  const clientNameQuery = newClientName.trim().toLowerCase();
+  const clientPhoneQuery = newClientPhone.replace(/\D/g, '');
+  const hasClientNameQuery = clientNameQuery.length >= 2;
+  const hasClientPhoneQuery = clientPhoneQuery.length >= 2;
+  const clientSuggestions = !selectedExistingClientId && (hasClientNameQuery || hasClientPhoneQuery)
+    ? clients.filter((client) => {
+      const matchesName = hasClientNameQuery && client.name.toLowerCase().includes(clientNameQuery);
+      const matchesPhone = hasClientPhoneQuery && client.phone.replace(/\D/g, '').includes(clientPhoneQuery);
+      return hasClientNameQuery && hasClientPhoneQuery
+        ? matchesName && matchesPhone
+        : matchesName || matchesPhone;
+    }).slice(0, 5)
+    : [];
   const products = catalog.filter((item) => item.kind === 'product').slice().sort((a, b) => a.stock_qty - b.stock_qty);
   const visibleProducts = products.filter((item) => (item.name + ' ' + item.category + ' ' + item.sku).toLowerCase().includes(search.toLowerCase()));
   const reportDays = earningsReport?.daily ?? [];
@@ -227,6 +251,28 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
     }
   };
 
+  const createEmployeeClient = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setClientSaving(true); setClientFormError('');
+    try {
+      if (selectedExistingClientId) {
+        setShowNewClient(false);
+        setSelectedExistingClientId('');
+        onOpenPosForClient(selectedExistingClientId);
+        return;
+      }
+      await onCreateClient({ name: newClientName.trim(), phone: newClientPhone.trim(), email: newClientEmail.trim() });
+      setNewClientName(''); setNewClientPhone(''); setNewClientEmail(''); setShowNewClient(false);
+    } catch (error) { setClientFormError(error instanceof Error ? error.message : 'Unable to add client.'); }
+    finally { setClientSaving(false); }
+  };
+
+  const changeLoyalty = async (client: Client, delta: number) => {
+    setLoyaltyBusy(client.id);
+    try { await onAdjustLoyalty(client.id, delta); }
+    catch (error) { setClientFormError(error instanceof Error ? error.message : 'Unable to adjust points.'); }
+    finally { setLoyaltyBusy(''); }
+  };
+
   const setEarningsPeriod = (period: 'day' | 'week' | 'month') => {
     const end = new Date(date + 'T12:00:00');
     const start = new Date(end);
@@ -285,21 +331,26 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
           <section className="salon-card rounded-2xl p-4">
             <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-[#14213D]"><SparklesIcon />Available Services</h2>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {serviceItems.map((service) => <article key={service.id} className="rounded-xl border border-[#E1E7F0] bg-white p-4">
+              {serviceItems.map((service) => <button type="button" key={service.id} onClick={() => onSelectService(service, user.stylist_id || stylist?.id || '')} className="w-full rounded-xl border border-[#E1E7F0] bg-white p-4 text-left transition hover:border-[#93B4F4] hover:bg-[#F8FAFF] active:scale-[0.99]">
                 <div className="flex items-start justify-between gap-2"><div><p className="text-sm font-bold text-[#14213D]">{service.name}</p><p className="mt-1 text-xs text-[#64748B]">{service.category} · {service.duration_min} min</p></div><span className="text-sm font-extrabold text-[#0B5ED7]">{formatKsh(service.price_ksh)}</span></div>
                 {service.description && <p className="mt-2 text-xs text-[#667085]">{service.description}</p>}
-              </article>)}
+                <p className="mt-3 text-[10px] font-bold uppercase tracking-wide text-[#0B5ED7]">Tap to add to sale</p>
+              </button>)}
               {!serviceItems.length && <EmptyCard text="No active services are available." />}
             </div>
           </section>
           <section className="salon-card overflow-hidden rounded-2xl">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DDE6F1] px-5 py-4">
-              <div><h2 className="text-lg font-bold text-[#14213D]">My Clients</h2><p className="mt-1 text-xs text-[#64748B]">Clients with appointments assigned to you.</p></div>
+              <div><h2 className="text-lg font-bold text-[#14213D]">Clients</h2><p className="mt-1 text-xs text-[#64748B]">Client profiles, loyalty balances, and recent visits.</p></div>
+              <button type="button" onClick={() => { setClientFormError(''); setShowNewClient((visible) => !visible); }} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#0D6EFD] px-3 text-xs font-bold text-white"><Plus className="h-4 w-4" />Add Client</button>
               <label className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98A2B3]" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a client" className="salon-input pl-9 pr-3 text-sm" /></label>
             </div>
+            {showNewClient && <form onSubmit={createEmployeeClient} className="grid gap-3 border-b border-[#E7ECF5] p-4 sm:grid-cols-2 lg:grid-cols-4"><input required value={newClientName} onChange={(event) => { setNewClientName(event.target.value); setSelectedExistingClientId(''); }} placeholder="Client name" className="salon-input px-3 text-sm" /><input required value={newClientPhone} onChange={(event) => { setNewClientPhone(event.target.value); setSelectedExistingClientId(''); }} placeholder="Phone number" className="salon-input px-3 text-sm" /><input type="email" value={newClientEmail} onChange={(event) => setNewClientEmail(event.target.value)} placeholder="Email (optional)" className="salon-input px-3 text-sm" /><button disabled={clientSaving} className="h-10 rounded-lg bg-[#6D28D9] px-4 text-xs font-bold text-white disabled:opacity-50">{clientSaving ? 'Saving...' : selectedExistingClientId ? 'Use Existing Client' : 'Save Client'}</button>{clientFormError && <p role="alert" className="text-xs font-semibold text-red-700 sm:col-span-2 lg:col-span-4">{clientFormError}</p>}{clientSuggestions.length > 0 && <div className="rounded-lg border border-[#DDE6F1] bg-white p-2 sm:col-span-2 lg:col-span-4"><p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#667085]">Possible existing clients</p>{clientSuggestions.map((client) => <button key={client.id} type="button" onClick={() => { setSelectedExistingClientId(client.id); setNewClientName(client.name); setNewClientPhone(client.phone); setNewClientEmail(client.email); }} className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left hover:bg-[#F4F7FC]"><span className="min-w-0"><span className="block truncate text-xs font-semibold text-[#14213D]">{client.name}</span><span className="block text-[10px] text-[#667085]">{client.phone}</span></span><span className="shrink-0 text-[10px] font-semibold text-[#6D28D9]">{client.loyalty_points || 0} pts</span></button>)}</div>}{selectedExistingClientId && <p className="text-xs font-medium text-[#0757D8] sm:col-span-2 lg:col-span-4">Existing client selected. Continue to their sale instead of creating a duplicate.</p>}</form>}
+            {clientFormError && !showNewClient && <p role="alert" className="border-b border-red-100 bg-red-50 px-5 py-2 text-xs font-semibold text-red-700">{clientFormError}</p>}
             {visibleClients.length ? <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">{visibleClients.map((client) => <article key={client.id} className="rounded-xl border border-[#E1E7F0] bg-white p-4">
               <div className="flex items-start justify-between gap-2"><div><p className="text-sm font-bold text-[#14213D]">{client.name}</p><p className="mt-1 text-xs text-[#64748B]">{client.phone}</p><p className="mt-1 text-[10px] text-[#667085]">{client.visit_count} visits{client.last_visit ? ` · Last visit ${client.last_visit}` : ''}</p></div><button type="button" onClick={() => onOpenPosForClient(client.id)} className="rounded-lg bg-[#0D6EFD] px-2.5 py-1.5 text-[10px] font-bold text-white">Start sale</button></div>
               {client.service_history?.length ? <div className="mt-3 border-t border-[#EEF1F6] pt-2"><p className="text-[10px] font-bold uppercase tracking-wide text-[#64748B]">Recent services with you</p><ul className="mt-1 space-y-1">{client.service_history.slice(0, 3).map((visit, index) => <li key={visit.date + visit.service_name + index} className="flex justify-between gap-2 text-[10px] text-[#475467]"><span className="truncate">{visit.service_name} · {visit.duration_min} min</span><span className="shrink-0">{visit.date}</span></li>)}</ul></div> : <p className="mt-3 text-[10px] text-[#98A2B3]">No completed services recorded with you yet.</p>}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F4F7FC] p-2.5"><span className="text-xs font-bold text-[#6D28D9]">{client.loyalty_points || 0} loyalty points</span><div className="flex gap-1.5"><button type="button" disabled={loyaltyBusy === client.id} onClick={() => void changeLoyalty(client, -1)} className="h-8 rounded-md border border-[#DDE6F1] bg-white px-2 text-xs font-bold text-[#344054] disabled:opacity-50">−1</button><button type="button" disabled={loyaltyBusy === client.id} onClick={() => void changeLoyalty(client, 1)} className="h-8 rounded-md border border-[#DDE6F1] bg-white px-2 text-xs font-bold text-[#6D28D9] disabled:opacity-50">+1</button></div></div>
               {client.formula_notes && <p className="mt-3 rounded-lg bg-[#F3F5FF] p-3 text-xs text-[#475467]"><strong>Formula / notes:</strong> {client.formula_notes}</p>}
             </article>)}</div> : <EmptyCard text={search ? 'No clients match your search.' : 'Clients with appointments assigned to you will appear here.'} />}
           </section>

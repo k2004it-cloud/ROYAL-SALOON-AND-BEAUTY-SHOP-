@@ -25,6 +25,7 @@ interface ClientsViewProps {
     }>
   ) => Promise<void>;
   onOpenPosForClient: (clientId: string) => void;
+  onAdjustLoyalty: (clientId: string, delta: number) => Promise<void>;
   showFinancials: boolean;
 }
 
@@ -34,6 +35,7 @@ export function ClientsView({
   onCreateClient,
   onUpdateClient,
   onOpenPosForClient,
+  onAdjustLoyalty,
   showFinancials,
 }: ClientsViewProps) {
   const [query, setQuery] = useState('');
@@ -47,6 +49,16 @@ export function ClientsView({
   const [formulaNotes, setFormulaNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [selectedExistingClient, setSelectedExistingClient] = useState<Client | null>(null);
+  const [loyaltyBusy, setLoyaltyBusy] = useState('');
+  const [loyaltyError, setLoyaltyError] = useState('');
+
+  const changeLoyalty = async (client: Client, delta: number) => {
+    setLoyaltyBusy(client.id); setLoyaltyError('');
+    try { await onAdjustLoyalty(client.id, delta); }
+    catch (error) { setLoyaltyError(error instanceof Error ? error.message : 'Unable to adjust loyalty points.'); }
+    finally { setLoyaltyBusy(''); }
+  };
 
   const stylistMap = useMemo(
     () => new Map(stylists.map((s) => [s.id, s])),
@@ -64,8 +76,26 @@ export function ClientsView({
     );
   }, [clients, query]);
 
+  const matchingClients = useMemo(() => {
+    if (editingClient || selectedExistingClient) return [];
+    const nameQuery = name.trim().toLowerCase();
+    const phoneQuery = phone.replace(/\D/g, '');
+    const hasNameQuery = nameQuery.length >= 2;
+    const hasPhoneQuery = phoneQuery.length >= 2;
+    if (!hasNameQuery && !hasPhoneQuery) return [];
+
+    return clients.filter((client) => {
+      const matchesName = hasNameQuery && client.name.toLowerCase().includes(nameQuery);
+      const matchesPhone = hasPhoneQuery && client.phone.replace(/\D/g, '').includes(phoneQuery);
+      return hasNameQuery && hasPhoneQuery
+        ? matchesName && matchesPhone
+        : matchesName || matchesPhone;
+    }).slice(0, 5);
+  }, [clients, editingClient, name, phone, selectedExistingClient]);
+
   const openNewModal = () => {
     setEditingClient(null);
+    setSelectedExistingClient(null);
     setName('');
     setPhone('');
     setEmail('');
@@ -77,6 +107,7 @@ export function ClientsView({
 
   const openEditModal = (client: Client) => {
     setEditingClient(client);
+    setSelectedExistingClient(null);
     setName(client.name);
     setPhone(client.phone);
     setEmail(client.email);
@@ -88,6 +119,11 @@ export function ClientsView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (selectedExistingClient) {
+      setModalOpen(false);
+      onOpenPosForClient(selectedExistingClient.id);
+      return;
+    }
     setFormError('');
     setSaving(true);
     try {
@@ -152,6 +188,7 @@ export function ClientsView({
       </div>
 
       {/* Client Cards Grid */}
+      {loyaltyError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{loyaltyError}</p>}
       {filtered.length === 0 ? (
         <div className="salon-card rounded-2xl p-10 text-center">
           <p className="text-sm font-semibold text-[#14213D]">No client profiles match your search</p>
@@ -189,6 +226,7 @@ export function ClientsView({
                   </div>
 
                   {/* Formula Notes */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F4F7FC] p-3"><div><p className="text-[10px] font-semibold uppercase tracking-wide text-[#667085]">Loyalty points</p><p className="text-lg font-bold text-[#6D28D9]">{client.loyalty_points || 0}</p></div><div className="flex gap-2"><button type="button" disabled={loyaltyBusy === client.id} onClick={() => void changeLoyalty(client, -1)} className="h-9 rounded-lg border border-[#DDE6F1] bg-white px-3 text-xs font-bold text-[#344054] disabled:opacity-50">−1</button><button type="button" disabled={loyaltyBusy === client.id} onClick={() => void changeLoyalty(client, 1)} className="h-9 rounded-lg border border-[#DDE6F1] bg-white px-3 text-xs font-bold text-[#6D28D9] disabled:opacity-50">+1</button></div></div>
                   <div className="rounded-xl bg-[#F4F7FC] border border-[#E1E7F0] p-3">
                     <p className="text-[11px] font-bold tracking-[0.03em] text-[#667085]">
                       Studio Formula & Notes
@@ -275,7 +313,7 @@ export function ClientsView({
                 <input
                   type="text"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => { setName(e.target.value); setSelectedExistingClient(null); }}
                   required
                   className="salon-input w-full px-3 text-sm text-[#14213D]"
                 />
@@ -289,7 +327,7 @@ export function ClientsView({
                   <input
                     type="text"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => { setPhone(e.target.value); setSelectedExistingClient(null); }}
                     placeholder="+254 7..."
                     required
                     className="salon-input w-full px-3 text-sm text-[#14213D] tabular-ksh"
@@ -307,6 +345,9 @@ export function ClientsView({
                   />
                 </div>
               </div>
+
+              {!editingClient && matchingClients.length > 0 && <div className="-mt-2 rounded-lg border border-[#DDE6F1] bg-white p-2 shadow-sm"><p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#667085]">Possible existing clients</p>{matchingClients.map((client) => <button key={client.id} type="button" onClick={() => { setSelectedExistingClient(client); setName(client.name); setPhone(client.phone); setEmail(client.email); }} className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left hover:bg-[#F4F7FC]"><span className="min-w-0"><span className="block truncate text-xs font-semibold text-[#14213D]">{client.name}</span><span className="block text-[10px] text-[#667085]">{client.phone}</span></span><span className="shrink-0 text-[10px] font-semibold text-[#6D28D9]">{client.loyalty_points || 0} pts</span></button>)}</div>}
+              {selectedExistingClient && <p className="-mt-2 rounded-lg bg-[#EFF6FF] p-2.5 text-xs font-medium text-[#0757D8]">Existing client selected. Continue to their sale to avoid creating a duplicate.</p>}
 
               <div>
                 <label className="block text-xs font-semibold text-[#344054] mb-1.5">
@@ -352,7 +393,7 @@ export function ClientsView({
                   disabled={saving}
                   className="h-11 px-5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-sm font-semibold disabled:opacity-60"
                 >
-                  {saving ? 'Saving...' : 'Save Profile'}
+                  {saving ? 'Saving...' : selectedExistingClient ? 'Use Existing Client' : 'Save Profile'}
                 </button>
               </div>
             </form>

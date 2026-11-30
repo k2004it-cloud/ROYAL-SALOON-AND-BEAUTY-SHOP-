@@ -472,6 +472,27 @@ export default function App() {
     navigateToTab('pos');
   };
 
+  const handleEmployeeSelectService = (item: CatalogItem, stylistId: string) => {
+    setPosClientId('');
+    setLinkedAppointmentId('');
+    setCart([{
+      uid: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      catalog_item_id: item.id,
+      name: item.name,
+      kind: item.kind,
+      unit_price_ksh: item.price_ksh,
+      quantity: 1,
+      stylist_id: stylistId,
+    }]);
+    navigateToTab('pos');
+  };
+
+  const handleAdjustClientLoyalty = async (id: string, delta: number) => {
+    await salonApi.adjustClientLoyalty(id, delta);
+    await refreshData(businessDate);
+    showToast(`Loyalty points ${delta > 0 ? 'added' : 'removed'}`);
+  };
+
   const handleCreateAppointment = async (payload: {
     client_id: string;
     stylist_id: string;
@@ -874,6 +895,9 @@ export default function App() {
               onNavigate={navigateToTab}
               onUpdateAppointment={handleUpdateAppointment}
               onOpenPosForClient={handleOpenPosForClient}
+              onSelectService={handleEmployeeSelectService}
+              onCreateClient={handleCreateClient}
+              onAdjustLoyalty={handleAdjustClientLoyalty}
               onProfileUpdated={handleProfileUpdated}
               onReportInventory={handleReportInventory}
             />
@@ -965,6 +989,7 @@ export default function App() {
               stylists={data.stylists}
               onCreateClient={handleCreateClient}
               onUpdateClient={handleUpdateClient}
+              onAdjustLoyalty={handleAdjustClientLoyalty}
               onOpenPosForClient={handleOpenPosForClient}
               showFinancials={isAdminRole(authUser.role)}
             />

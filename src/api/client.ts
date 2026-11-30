@@ -351,6 +351,12 @@ export const salonApi = {
     });
   },
 
+  adjustClientLoyalty(id: string, points_delta: number): Promise<{ client: Client }> {
+    return apiRequest(`/api/clients/${encodeURIComponent(id)}/loyalty`, {
+      method: 'PATCH', body: JSON.stringify({ points_delta }),
+    });
+  },
+
   createCatalogItem(payload: {
     kind: 'service' | 'product';
     category: string;

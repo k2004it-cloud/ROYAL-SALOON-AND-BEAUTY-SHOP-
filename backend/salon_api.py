@@ -3094,8 +3094,8 @@ class SalonHandler(BaseHTTPRequestHandler):
                     return
 
                 if path == "/api/clients":
-                    if user["role"] != "admin":
-                        self._send_json(403, {"error": "Administrator access is required to create client profiles."})
+                    if user["role"] not in {"admin", "superadmin", "employee"}:
+                        self._send_json(403, {"error": "Administrator or employee access is required to create client profiles."})
                         return
                     name = body.get("name", "").strip()
                     phone = body.get("phone", "").strip()
@@ -3850,6 +3850,31 @@ class SalonHandler(BaseHTTPRequestHandler):
                     conn.commit()
                     row = dict(conn.execute("SELECT * FROM salon_expenses WHERE id = ?", (expense_id,)).fetchone())
                     self._send_json(200, {"expense": row})
+                    return
+
+                if path.startswith("/api/clients/") and path.endswith("/loyalty"):
+                    if user["role"] not in {"admin", "superadmin", "employee"}:
+                        self._send_json(403, {"error": "Administrator or employee access is required to adjust loyalty points."})
+                        return
+                    cli_id = path.split("/")[-2]
+                    try:
+                        delta = body.get("points_delta")
+                        if isinstance(delta, bool) or not isinstance(delta, (int, float)) or int(delta) != delta or delta == 0 or abs(delta) > 10000:
+                            raise ValueError
+                        delta = int(delta)
+                    except (TypeError, ValueError):
+                        self._send_json(400, {"error": "Enter a non-zero whole number of points up to 10,000."})
+                        return
+                    existing = conn.execute("SELECT id FROM clients WHERE id = ?", (cli_id,)).fetchone()
+                    if not existing:
+                        self._send_json(404, {"error": "Client not found."})
+                        return
+                    conn.execute("UPDATE clients SET loyalty_points = MAX(0, loyalty_points + ?) WHERE id = ?", (delta, cli_id))
+                    actual = int(conn.execute("SELECT loyalty_points FROM clients WHERE id = ?", (cli_id,)).fetchone()["loyalty_points"])
+                    _record_audit_event(conn, user, "adjust", "client_loyalty", f"Manually adjusted loyalty points by {delta:+d} (balance: {actual}).", cli_id)
+                    conn.commit()
+                    row = dict(conn.execute("SELECT * FROM clients WHERE id = ?", (cli_id,)).fetchone())
+                    self._send_json(200, {"client": row})
                     return
 
                 if path.startswith("/api/clients/"):
