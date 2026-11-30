@@ -490,7 +490,7 @@ export default function App() {
   const handleAdjustClientLoyalty = async (id: string, delta: number) => {
     await salonApi.adjustClientLoyalty(id, delta);
     await refreshData(businessDate);
-    showToast(`Loyalty points ${delta > 0 ? 'added' : 'removed'}`);
+    showToast('Loyalty point removed');
   };
 
   const handleCreateAppointment = async (payload: {

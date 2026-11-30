@@ -255,6 +255,12 @@ export interface Client {
   last_visit: string;
   created_at: string;
   service_history?: Array<{ date: string; status: string; service_name: string; duration_min: number }>;
+  loyalty_history?: Array<{
+    ticket_number: string;
+    created_at: string;
+    points_earned: number;
+    services: Array<{ name: string; quantity: number; stylist_name: string }>;
+  }>;
 }
 
 export interface SalonExpense {

@@ -8,9 +8,64 @@ export function LoyaltyView({ clients }: { clients: Client[] }) {
   const ordered = [...clients].sort((a, b) => (b.loyalty_points || 0) - (a.loyalty_points || 0) || a.name.localeCompare(b.name));
   const eligible = ordered.filter((client) => (client.loyalty_points || 0) >= 15).length;
   return <div className="space-y-6">
-    <div><p className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-[#2563EB]">Customer rewards</p><h1 className="font-serif-editorial text-3xl font-semibold text-[#14213D]">Loyalty points</h1><p className="mt-1 text-sm text-[#667085]">Clients earn 1 point for each paid visit with a service. At 15 points, their next service is automatically half price.</p></div>
+    <div><p className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-[#2563EB]">Customer rewards</p><h1 className="font-serif-editorial text-3xl font-semibold text-[#14213D]">Loyalty points</h1><p className="mt-1 text-sm text-[#667085]">Clients earn 1 point for each paid visit that includes a salon service. Product-only sales do not earn points. At 15 points, their next service is automatically half price.</p></div>
     <div className="grid gap-4 sm:grid-cols-2"><div className="salon-card flex items-center gap-4 rounded-2xl p-5"><span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#EDE9FE] text-[#6D28D9]"><Gift className="h-6 w-6" /></span><div><p className="text-xs font-semibold text-[#667085]">Clients with a reward ready</p><p className="mt-1 text-2xl font-bold text-[#14213D]">{eligible}</p></div></div><div className="salon-card rounded-2xl p-5"><p className="text-xs font-semibold text-[#667085]">How it works</p><p className="mt-2 text-sm font-semibold text-[#14213D]">15 points → 50% off one service</p><p className="mt-1 text-xs text-[#667085]">The reward is applied at checkout and the points restart with that visit.</p></div></div>
-    <div className="salon-card overflow-hidden rounded-2xl"><div className="border-b border-[#E1E7F0] px-5 py-4"><h2 className="font-serif-editorial text-xl font-semibold text-[#14213D]">Customer progress</h2></div>{ordered.length ? <div className="divide-y divide-[#E1E7F0]">{ordered.map((client) => { const points = client.loyalty_points || 0; const ready = points >= 15; return <div key={client.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="font-semibold text-[#14213D]">{client.name}</p><p className="text-xs text-[#667085]">{client.phone || 'No phone number'}</p></div><div className="flex min-w-52 items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-[#F1F4F9]"><div className={`h-full rounded-full ${ready ? 'bg-[#10B981]' : 'bg-[#6D28D9]'}`} style={{ width: `${Math.min(100, points / 15 * 100)}%` }} /></div><span className="text-xs font-bold text-[#14213D]">{points}/15</span></div><span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${ready ? 'bg-emerald-50 text-emerald-700' : 'bg-[#F4F7FC] text-[#667085]'}`}>{ready ? '50% service reward ready' : `${Math.max(0, 15 - points)} points to reward`}</span></div>; })}</div> : <p className="p-8 text-center text-sm text-[#667085]">No customers to show yet.</p>}</div>
+    <div className="salon-card overflow-hidden rounded-2xl">
+      <div className="border-b border-[#E1E7F0] px-5 py-4">
+        <h2 className="font-serif-editorial text-xl font-semibold text-[#14213D]">Customer progress & award history</h2>
+      </div>
+      {ordered.length ? (
+        <div className="divide-y divide-[#E1E7F0]">
+          {ordered.map((client) => {
+            const points = client.loyalty_points || 0;
+            const ready = points >= 15;
+            return (
+              <article key={client.id} className="space-y-3 px-5 py-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#14213D]">{client.name}</p>
+                    <p className="text-xs text-[#667085]">{client.phone || 'No phone number'}</p>
+                  </div>
+                  <div className="flex min-w-52 items-center gap-3">
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#F1F4F9]">
+                      <div className={`h-full rounded-full ${ready ? 'bg-[#10B981]' : 'bg-[#6D28D9]'}`} style={{ width: `${Math.min(100, points / 15 * 100)}%` }} />
+                    </div>
+                    <span className="text-xs font-bold text-[#14213D]">{points}/15</span>
+                  </div>
+                  <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${ready ? 'bg-emerald-50 text-emerald-700' : 'bg-[#F4F7FC] text-[#667085]'}`}>
+                    {ready ? '50% service reward ready' : `${Math.max(0, 15 - points)} points to reward`}
+                  </span>
+                </div>
+                {client.loyalty_history?.length ? (
+                  <details className="rounded-lg border border-[#E1E7F0] bg-[#F8FAFC] px-3 py-2">
+                    <summary className="cursor-pointer text-xs font-semibold text-[#344054]">
+                      Service award history ({client.loyalty_history.length})
+                    </summary>
+                    <ul className="mt-2 space-y-2">
+                      {client.loyalty_history.map((award) => (
+                        <li key={award.ticket_number} className="rounded-md bg-white p-2 text-xs">
+                          <p className="font-semibold text-[#14213D]">
+                            +{award.points_earned} point · {award.ticket_number} · {award.created_at.slice(0, 10)}
+                          </p>
+                          {award.services.map((service, index) => (
+                            <p key={`${service.name}-${index}`} className="mt-1 text-[#667085]">
+                              {service.name}{service.quantity > 1 ? ` ×${service.quantity}` : ''}
+                              {service.stylist_name ? ` · handled by ${service.stylist_name}` : ''}
+                            </p>
+                          ))}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : (
+                  <p className="text-xs text-[#667085]">No service-based point awards yet.</p>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      ) : <p className="p-8 text-center text-sm text-[#667085]">No customers to show yet.</p>}
+    </div>
   </div>;
 }
 

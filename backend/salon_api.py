@@ -1506,6 +1506,49 @@ def fetch_tickets(conn: sqlite3.Connection, date_str: str | None = None) -> list
     return result
 
 
+def attach_client_loyalty_history(conn: sqlite3.Connection, clients: list[dict]) -> None:
+    if not clients:
+        return
+
+    client_ids = {client["id"] for client in clients}
+    histories: dict[str, dict[str, dict]] = {}
+    rows = conn.execute(
+        """
+        SELECT t.id AS ticket_id, t.client_id, t.ticket_number, t.created_at,
+               t.loyalty_points_earned, ti.item_name, ti.quantity, ti.stylist_name
+        FROM tickets t
+        JOIN ticket_items ti ON ti.ticket_id = t.id
+        WHERE t.status = 'Paid' AND t.loyalty_points_earned > 0
+          AND t.client_id != '' AND ti.kind = 'service'
+        ORDER BY t.created_at DESC, ti.item_name
+        """
+    ).fetchall()
+    for row in rows:
+        client_id = row["client_id"]
+        if client_id not in client_ids:
+            continue
+        client_history = histories.setdefault(client_id, {})
+        award = client_history.setdefault(
+            row["ticket_id"],
+            {
+                "ticket_number": row["ticket_number"],
+                "created_at": row["created_at"],
+                "points_earned": row["loyalty_points_earned"],
+                "services": [],
+            },
+        )
+        award["services"].append(
+            {
+                "name": row["item_name"],
+                "quantity": row["quantity"],
+                "stylist_name": row["stylist_name"],
+            }
+        )
+
+    for client in clients:
+        client["loyalty_history"] = list(histories.get(client["id"], {}).values())
+
+
 def workspace_revision(conn) -> int:
     if DATABASE_URL:
         with EVENT_REVISION_LOCK:
@@ -1999,6 +2042,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                         for client in clients:
                             client["total_spent_ksh"] = 0
                         attach_employee_client_history(conn, clients, user["stylist_id"] or "")
+                    attach_client_loyalty_history(conn, clients)
                     appointments = fetch_appointments(conn, date_str)
                     employee_dashboard = None
                     if user["role"] == "employee":
@@ -2056,6 +2100,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                         for client in clients:
                             client["total_spent_ksh"] = 0
                         attach_employee_client_history(conn, clients, user["stylist_id"] or "")
+                    attach_client_loyalty_history(conn, clients)
                     self._send_json(200, {"clients": clients})
                     return
 
@@ -3155,12 +3200,6 @@ class SalonHandler(BaseHTTPRequestHandler):
                         if not user["stylist_id"]:
                             self._send_json(403, {"error": "This employee account has no assigned stylist profile."})
                             return
-                        if client_id and not conn.execute(
-                            "SELECT 1 FROM appointments WHERE client_id = ? AND stylist_id = ? LIMIT 1",
-                            (client_id, user["stylist_id"]),
-                        ).fetchone():
-                            self._send_json(403, {"error": "You can only charge clients assigned to your profile."})
-                            return
                         if appointment_id and not conn.execute(
                             "SELECT 1 FROM appointments WHERE id = ? AND stylist_id = ? AND client_id = ?",
                             (appointment_id, user["stylist_id"], client_id),
@@ -3189,6 +3228,9 @@ class SalonHandler(BaseHTTPRequestHandler):
                     prepared_items = []
                     subtotal_ksh = 0
                     client_loyalty = conn.execute("SELECT loyalty_points FROM clients WHERE id = ?", (client_id,)).fetchone() if client_id else None
+                    if client_id and not client_loyalty:
+                        self._send_json(404, {"error": "Client not found."})
+                        return
                     reward_redeemed = bool(client_loyalty and int(client_loyalty["loyalty_points"] or 0) >= 15)
 
                     for req_item in items:
@@ -3843,6 +3885,9 @@ class SalonHandler(BaseHTTPRequestHandler):
                         delta = int(delta)
                     except (TypeError, ValueError):
                         self._send_json(400, {"error": "Enter a non-zero whole number of points up to 10,000."})
+                        return
+                    if delta > 0:
+                        self._send_json(400, {"error": "Loyalty points are awarded automatically after a paid salon service."})
                         return
                     existing = conn.execute("SELECT id FROM clients WHERE id = ?", (cli_id,)).fetchone()
                     if not existing:

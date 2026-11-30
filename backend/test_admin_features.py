@@ -257,6 +257,99 @@ class AdminFeaturesApiTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn(client_id, {client["id"] for client in response[key]})
 
+    def test_employee_walkin_sale_is_attributed_and_only_services_earn_points(self) -> None:
+        status, response = self.request(
+            self.admin_opener,
+            "POST",
+            "/api/employees",
+            {
+                "name": "Walk-in Stylist",
+                "username": "walkinstylist",
+                "email": "walkinstylist@example.test",
+                "job_title": "Stylist",
+                "password": "Employee!Password123",
+            },
+        )
+        self.assertEqual(status, 201)
+        employee = response["employee"]
+        employee_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/login",
+            {"username": "walkinstylist", "password": "Employee!Password123", "role": "employee"},
+        )
+        self.assertEqual(status, 200)
+
+        status, bootstrap = self.request(self.admin_opener, "GET", "/api/bootstrap")
+        self.assertEqual(status, 200)
+        assigned_stylist = next(stylist for stylist in bootstrap["stylists"] if stylist["id"] != employee["stylist_id"])
+        status, response = self.request(
+            self.admin_opener,
+            "POST",
+            "/api/clients",
+            {
+                "name": "Walk-in Client",
+                "phone": "+254700000002",
+                "preferred_stylist_id": assigned_stylist["id"],
+            },
+        )
+        self.assertEqual(status, 201)
+        client = response["client"]
+        service = next(item for item in bootstrap["catalog"] if item["kind"] == "service")
+        product = next(item for item in bootstrap["catalog"] if item["kind"] == "product" and item["stock_qty"] > 0)
+
+        status, response = self.request(
+            employee_opener,
+            "POST",
+            "/api/tickets/checkout",
+            {
+                "client_id": client["id"],
+                "payment_method": "Cash",
+                "tendered_ksh": service["price_ksh"],
+                "items": [{"catalog_item_id": service["id"], "quantity": 1}],
+            },
+        )
+        self.assertEqual(status, 201, response)
+        service_ticket = response["ticket"]
+        self.assertEqual(service_ticket["client_id"], client["id"])
+        self.assertEqual(service_ticket["loyalty_points_earned"], 1)
+        self.assertEqual(service_ticket["items"][0]["stylist_id"], employee["stylist_id"])
+        self.assertEqual(service_ticket["items"][0]["stylist_name"], employee["name"])
+
+        status, response = self.request(
+            employee_opener,
+            "POST",
+            "/api/tickets/checkout",
+            {
+                "client_id": client["id"],
+                "payment_method": "Cash",
+                "tendered_ksh": product["price_ksh"],
+                "items": [{"catalog_item_id": product["id"], "quantity": 1}],
+            },
+        )
+        self.assertEqual(status, 201, response)
+        self.assertEqual(response["ticket"]["loyalty_points_earned"], 0)
+
+        status, response = self.request(employee_opener, "GET", "/api/bootstrap")
+        self.assertEqual(status, 200)
+        updated_client = next(item for item in response["clients"] if item["id"] == client["id"])
+        self.assertEqual(updated_client["loyalty_points"], 1)
+        self.assertEqual(len(updated_client["loyalty_history"]), 1)
+        award = updated_client["loyalty_history"][0]
+        self.assertEqual(award["points_earned"], 1)
+        self.assertEqual(award["services"][0]["name"], service["name"])
+        self.assertEqual(award["services"][0]["stylist_name"], employee["name"])
+
+        status, response = self.request(
+            employee_opener,
+            "PATCH",
+            f"/api/clients/{client['id']}/loyalty",
+            {"points_delta": 1},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("automatically", response["error"])
+
     def test_password_change_keeps_current_session_and_revokes_other_sessions(self) -> None:
         other_admin_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
         status, _ = self.request(
