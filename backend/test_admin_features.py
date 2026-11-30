@@ -220,6 +220,43 @@ class AdminFeaturesApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(response["requests"][0]["admin_reply"], "We are looking into this.")
 
+    def test_employee_sees_unassigned_clients_for_duplicate_checks(self) -> None:
+        status, _ = self.request(
+            self.admin_opener,
+            "POST",
+            "/api/employees",
+            {
+                "name": "Client Lookup Staff",
+                "username": "clientlookup",
+                "email": "clientlookup@example.test",
+                "job_title": "Stylist",
+                "password": "Employee!Password123",
+            },
+        )
+        self.assertEqual(status, 201)
+        employee_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/login",
+            {"username": "clientlookup", "password": "Employee!Password123", "role": "employee"},
+        )
+        self.assertEqual(status, 200)
+
+        status, response = self.request(
+            self.admin_opener,
+            "POST",
+            "/api/clients",
+            {"name": "Unassigned Salon Guest", "phone": "+254700000001"},
+        )
+        self.assertEqual(status, 201)
+        client_id = response["client"]["id"]
+
+        for path, key in (("/api/bootstrap", "clients"), ("/api/clients", "clients")):
+            status, response = self.request(employee_opener, "GET", path)
+            self.assertEqual(status, 200)
+            self.assertIn(client_id, {client["id"] for client in response[key]})
+
     def test_password_change_keeps_current_session_and_revokes_other_sessions(self) -> None:
         other_admin_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
         status, _ = self.request(

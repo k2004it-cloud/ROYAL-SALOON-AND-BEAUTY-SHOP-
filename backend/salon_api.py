@@ -1995,18 +1995,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                     stylists = [dict(r) for r in conn.execute("SELECT * FROM stylists WHERE active = 1 ORDER BY name").fetchall()]
                     catalog = [dict(r) for r in conn.execute("SELECT * FROM catalog_items WHERE active = 1 ORDER BY kind, category, name").fetchall()]
                     clients = [dict(r) for r in conn.execute("SELECT * FROM clients ORDER BY name ASC").fetchall()]
-                    if user["role"] != "admin":
-                        if user["stylist_id"]:
-                            assigned_client_ids = {
-                                row["client_id"]
-                                for row in conn.execute(
-                                    "SELECT DISTINCT client_id FROM appointments WHERE stylist_id = ?",
-                                    (user["stylist_id"],),
-                                ).fetchall()
-                            }
-                            clients = [client for client in clients if client["id"] in assigned_client_ids]
-                        else:
-                            clients = []
+                    if user["role"] == "employee":
                         for client in clients:
                             client["total_spent_ksh"] = 0
                         attach_employee_client_history(conn, clients, user["stylist_id"] or "")
@@ -2063,17 +2052,7 @@ class SalonHandler(BaseHTTPRequestHandler):
 
                 if path == "/api/clients":
                     clients = [dict(r) for r in conn.execute("SELECT * FROM clients ORDER BY name ASC").fetchall()]
-                    if user["role"] != "admin":
-                        if user["stylist_id"]:
-                            assigned_client_ids = {
-                                row["client_id"] for row in conn.execute(
-                                    "SELECT DISTINCT client_id FROM appointments WHERE stylist_id = ?",
-                                    (user["stylist_id"],),
-                                ).fetchall()
-                            }
-                            clients = [client for client in clients if client["id"] in assigned_client_ids]
-                        else:
-                            clients = []
+                    if user["role"] == "employee":
                         for client in clients:
                             client["total_spent_ksh"] = 0
                         attach_employee_client_history(conn, clients, user["stylist_id"] or "")
