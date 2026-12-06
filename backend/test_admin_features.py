@@ -162,10 +162,13 @@ class AdminFeaturesApiTests(unittest.TestCase):
                 "name": "Support Staff",
                 "username": "supportstaff",
                 "email": "staff@example.test",
+                "phone": "",
+                "job_title": "Support Specialist",
                 "password": "Employee!Password123",
             },
         )
         self.assertEqual(status, 201)
+        self.assertTrue(response["employee"]["password_change_required"])
 
         employee_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
         status, _ = self.request(
@@ -173,6 +176,18 @@ class AdminFeaturesApiTests(unittest.TestCase):
             "POST",
             "/api/auth/login",
             {"username": "supportstaff", "password": "Employee!Password123", "role": "employee"},
+        )
+        self.assertEqual(status, 200)
+
+        status, response = self.request(employee_opener, "GET", "/api/auth/me")
+        self.assertEqual(status, 403)
+        self.assertTrue(response["password_change_required"])
+
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/change-password",
+            {"new_password": "Employee!NewPassword456"},
         )
         self.assertEqual(status, 200)
 

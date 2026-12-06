@@ -2945,8 +2945,8 @@ class SalonHandler(BaseHTTPRequestHandler):
                     now_iso = datetime.datetime.now().isoformat(timespec="seconds")
                     conn.execute(
                         """
-                        INSERT INTO users (id, name, username, email, phone, job_title, password_salt, password_hash, pin_salt, pin_hash, stylist_id, avatar_url, role, active, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'employee', 1, ?)
+                        INSERT INTO users (id, name, username, email, phone, job_title, password_salt, password_hash, pin_salt, pin_hash, stylist_id, avatar_url, role, password_change_required, active, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'employee', 1, 1, ?)
                         """,
                         (employee_id, name, username, email, phone, job_title, password_salt, password_digest, pin_salt, pin_digest, stylist_id, avatar_url, now_iso),
                     )

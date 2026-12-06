@@ -58,7 +58,10 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
     setError('');
     setSaving(true);
     try {
+      const temporaryUsername = username.trim();
+      const temporaryPassword = password;
       await salonApi.createEmployee({ name, username, email, phone, job_title: jobTitle, password, avatar_url: avatarUrl });
+      setTemporaryCredential({ username: temporaryUsername, password: temporaryPassword, name: name.trim() });
       setModalOpen(false);
       setName('');
       setUsername('');
