@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Activity, Bell, CalendarDays, CheckCircle2, CircleDollarSign, Clock3, LockKeyhole, PackageSearch, Search, ShoppingBag, UsersRound, WalletCards, Plus } from 'lucide-react';
+import { Activity, Bell, CalendarDays, CheckCircle2, CircleDollarSign, Clock3, Eye, EyeOff, LockKeyhole, PackageSearch, Search, ShoppingBag, UsersRound, WalletCards, Plus } from 'lucide-react';
 import type { Appointment, AppointmentStatus, CatalogItem, Client, EmployeeDashboard, EmployeeEarningsReport, InventoryReport, InventoryReportType, StaffUser, Stylist, WorkspaceTab } from '../types';
 import { formatKsh, salonApi } from '../api/client';
 import { StatusBadge } from './StatusBadge';
@@ -55,6 +55,9 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
   const [passwordNotice, setPasswordNotice] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [appointmentSearch, setAppointmentSearch] = useState('');
   const [appointmentStatus, setAppointmentStatus] = useState<'all' | AppointmentStatus>('all');
   const [appointmentError, setAppointmentError] = useState('');
@@ -215,7 +218,8 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
     event.preventDefault();
     setPasswordError('');
     setPasswordNotice('');
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const currentPassword = String(form.get('current_password') || '');
     const newPassword = String(form.get('new_password') || '');
     const confirmPassword = String(form.get('confirm_password') || '');
@@ -227,7 +231,10 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
     try {
       await salonApi.changePassword({ current_password: currentPassword, new_password: newPassword });
       setPasswordNotice('Your password was updated.');
-      event.currentTarget.reset();
+      formElement.reset();
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setShowConfirmPassword(false);
     } catch (error) {
       setPasswordError(error instanceof Error ? error.message : 'Unable to update your password.');
     } finally {
@@ -419,9 +426,9 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
           </section>
           <section className="salon-card rounded-2xl p-5"><h2 className="flex items-center gap-2 text-lg font-bold text-[#14213D]"><LockKeyhole className="h-5 w-5 text-[#0D6EFD]" />Change password</h2>
             <form onSubmit={(event) => void savePassword(event)} className="mt-4 space-y-3">
-              <label className="block text-xs font-semibold text-[#344054]">Current password<input name="current_password" type="password" autoComplete="current-password" required className="salon-input mt-1 w-full px-3 text-sm" /></label>
-              <label className="block text-xs font-semibold text-[#344054]">New password<input name="new_password" type="password" autoComplete="new-password" minLength={10} required className="salon-input mt-1 w-full px-3 text-sm" /></label>
-              <label className="block text-xs font-semibold text-[#344054]">Confirm new password<input name="confirm_password" type="password" autoComplete="new-password" minLength={10} required className="salon-input mt-1 w-full px-3 text-sm" /></label>
+              <label className="block text-xs font-semibold text-[#344054]">Current password<span className="relative mt-1 block"><input name="current_password" type={showCurrentPassword ? 'text' : 'password'} autoComplete="current-password" required className="salon-input w-full px-3 pr-11 text-sm" /><button type="button" onClick={() => setShowCurrentPassword((value) => !value)} aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0B5ED7]">{showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span></label>
+              <label className="block text-xs font-semibold text-[#344054]">New password<span className="relative mt-1 block"><input name="new_password" type={showNewPassword ? 'text' : 'password'} autoComplete="new-password" minLength={10} required className="salon-input w-full px-3 pr-11 text-sm" /><button type="button" onClick={() => setShowNewPassword((value) => !value)} aria-label={showNewPassword ? 'Hide new password' : 'Show new password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0B5ED7]">{showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span></label>
+              <label className="block text-xs font-semibold text-[#344054]">Confirm new password<span className="relative mt-1 block"><input name="confirm_password" type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" minLength={10} required className="salon-input w-full px-3 pr-11 text-sm" /><button type="button" onClick={() => setShowConfirmPassword((value) => !value)} aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0B5ED7]">{showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span></label>
               {passwordError && <p role="alert" className="text-xs font-semibold text-red-700">{passwordError}</p>}{passwordNotice && <p role="status" className="text-xs font-semibold text-emerald-700">{passwordNotice}</p>}
               <button disabled={passwordBusy} className="rounded-lg bg-[#0D6EFD] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">{passwordBusy ? 'Saving…' : 'Update password'}</button>
             </form>

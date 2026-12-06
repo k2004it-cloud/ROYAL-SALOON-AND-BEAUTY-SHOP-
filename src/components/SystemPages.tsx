@@ -5,6 +5,8 @@ import {
   CircleHelp,
   Database,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   LockKeyhole,
   Mail,
@@ -64,6 +66,9 @@ function SettingsPage({
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [passwordNotice, setPasswordNotice] = useState('');
@@ -114,6 +119,9 @@ function SettingsPage({
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setShowConfirmPassword(false);
       setPasswordNotice('Password changed. Other active sessions have been signed out.');
     } catch (error: unknown) {
       setPasswordError(error instanceof Error ? error.message : 'Unable to change password.');
@@ -208,9 +216,9 @@ function SettingsPage({
           <div><h2 className="text-sm font-bold text-[#14213D]">Change password</h2><p className="mt-0.5 text-xs text-[#667085]">Use at least 10 characters. Your current session stays active.</p></div>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
-          <label className="space-y-1.5 text-xs font-semibold text-[#475467]">Current password<input required type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="salon-input w-full px-3 text-sm font-normal text-[#14213D]" /></label>
-          <label className="space-y-1.5 text-xs font-semibold text-[#475467]">New password<input required minLength={10} maxLength={128} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="salon-input w-full px-3 text-sm font-normal text-[#14213D]" /></label>
-          <label className="space-y-1.5 text-xs font-semibold text-[#475467]">Confirm new password<input required minLength={10} maxLength={128} type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="salon-input w-full px-3 text-sm font-normal text-[#14213D]" /></label>
+          <label className="space-y-1.5 text-xs font-semibold text-[#475467]">Current password<span className="relative block"><input required type={showCurrentPassword ? 'text' : 'password'} autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="salon-input w-full px-3 pr-11 text-sm font-normal text-[#14213D]" /><button type="button" onClick={() => setShowCurrentPassword((value) => !value)} aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0B5ED7]">{showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span></label>
+          <label className="space-y-1.5 text-xs font-semibold text-[#475467]">New password<span className="relative block"><input required minLength={10} maxLength={128} type={showNewPassword ? 'text' : 'password'} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="salon-input w-full px-3 pr-11 text-sm font-normal text-[#14213D]" /><button type="button" onClick={() => setShowNewPassword((value) => !value)} aria-label={showNewPassword ? 'Hide new password' : 'Show new password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0B5ED7]">{showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span></label>
+          <label className="space-y-1.5 text-xs font-semibold text-[#475467]">Confirm new password<span className="relative block"><input required minLength={10} maxLength={128} type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="salon-input w-full px-3 pr-11 text-sm font-normal text-[#14213D]" /><button type="button" onClick={() => setShowConfirmPassword((value) => !value)} aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0B5ED7]">{showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span></label>
         </div>
         {passwordError && <p role="alert" className="text-xs font-semibold text-red-700">{passwordError}</p>}
         {passwordNotice && <p role="status" className="flex items-center gap-2 text-xs font-semibold text-green-700"><CheckCircle2 className="h-4 w-4" />{passwordNotice}</p>}
