@@ -153,6 +153,80 @@ class AdminFeaturesApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
 
+    def test_ledger_report_filters_the_inclusive_date_range(self) -> None:
+        start_date = datetime.date(2020, 1, 1)
+        end_date = datetime.date(2020, 1, 2)
+        outside_date = datetime.date(2019, 12, 31)
+        conn = salon_api.get_conn()
+        try:
+            tickets = [
+                ("range-paid", "RANGE-PAID", 1000, "M-Pesa", "Paid", start_date.isoformat()),
+                ("range-void", "RANGE-VOID", 500, "Cash", "Voided", end_date.isoformat()),
+                ("range-outside", "RANGE-OUTSIDE", 9000, "Card", "Paid", outside_date.isoformat()),
+            ]
+            for ticket_id, ticket_number, total, payment_method, status, business_date in tickets:
+                conn.execute(
+                    """
+                    INSERT INTO tickets
+                        (id, ticket_number, client_name, subtotal_ksh, discount_ksh, tax_ksh,
+                         total_ksh, payment_method, tendered_ksh, change_ksh, status, created_at, business_date)
+                    VALUES (?, ?, 'Test Client', ?, 0, 0, ?, ?, ?, 0, ?, ?, ?)
+                    """,
+                    (
+                        ticket_id,
+                        ticket_number,
+                        total,
+                        total,
+                        payment_method,
+                        total,
+                        status,
+                        business_date + "T12:00:00",
+                        business_date,
+                    ),
+                )
+            conn.execute(
+                """
+                INSERT INTO ticket_items
+                    (id, ticket_id, catalog_item_id, item_name, kind, stylist_id, stylist_name,
+                     quantity, unit_price_ksh, line_total_ksh, commission_ksh)
+                VALUES ('range-item', 'range-paid', 'service-range', 'Test Service', 'service', '', 'Studio', 1, 1000, 1000, 100)
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        status, response = self.request(
+            self.admin_opener,
+            "GET",
+            f"/api/ledger/report?start={start_date.isoformat()}&end={end_date.isoformat()}",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(response["analytics"]["gross_revenue_ksh"], 1000)
+        self.assertEqual(response["analytics"]["settled_tickets"], 1)
+        self.assertEqual(response["analytics"]["total_tickets"], 2)
+        self.assertEqual(response["analytics"]["total_commissions_ksh"], 100)
+        self.assertEqual({ticket["id"] for ticket in response["tickets"]}, {"range-paid", "range-void"})
+
+        export_request = urllib.request.Request(
+            self.base_url + f"/api/ledger/export?start={start_date.isoformat()}&end={end_date.isoformat()}",
+            headers={"Content-Type": "application/json"},
+            method="GET",
+        )
+        with self.admin_opener.open(export_request, timeout=5) as export_response:
+            exported_csv = export_response.read().decode("utf-8")
+        self.assertIn("RANGE-PAID", exported_csv)
+        self.assertIn("RANGE-VOID", exported_csv)
+        self.assertNotIn("RANGE-OUTSIDE", exported_csv)
+
+        status, response = self.request(
+            self.admin_opener,
+            "GET",
+            f"/api/ledger/report?start={end_date.isoformat()}&end={start_date.isoformat()}",
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("start date", response["error"].lower())
+
     def test_support_requests_are_scoped_and_admin_can_respond(self) -> None:
         status, response = self.request(
             self.admin_opener,

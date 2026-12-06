@@ -10,6 +10,7 @@ import type {
   Client,
   CommissionEmployeeSummary,
   CommissionPayout,
+  DailyAnalytics,
   DailyRevenuePoint,
   EmployeeEarningsReport,
   InventoryReport,
@@ -210,6 +211,10 @@ export const salonApi = {
 
   adminAttendance(date: string): Promise<{ records: AttendanceRecord[] }> {
     return apiRequest('/api/attendance?date=' + encodeURIComponent(date));
+  },
+
+  ledgerReport(start: string, end: string): Promise<{ start_date: string; end_date: string; analytics: DailyAnalytics; tickets: Ticket[] }> {
+    return apiRequest(`/api/ledger/report?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
   },
 
   attendanceQrCode(): Promise<{ code: string }> {
@@ -443,7 +448,7 @@ export const salonApi = {
     });
   },
 
-  exportLedgerUrl(date: string): string {
-    return `/api/ledger/export?date=${encodeURIComponent(date)}`;
+  exportLedgerUrl(start: string, end = start): string {
+    return `/api/ledger/export?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`;
   },
 };

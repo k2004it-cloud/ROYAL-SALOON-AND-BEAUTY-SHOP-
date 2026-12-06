@@ -1025,8 +1025,6 @@ export default function App() {
           {activeTab === 'reports' && isAdminRole(authUser.role) && (
             <LedgerView
               date={businessDate}
-              analytics={data.analytics}
-              tickets={data.tickets}
               onVoidTicket={handleVoidTicket}
             />
           )}

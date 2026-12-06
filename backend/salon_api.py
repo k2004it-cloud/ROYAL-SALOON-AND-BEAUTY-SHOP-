@@ -1230,6 +1230,95 @@ def compute_analytics(conn: sqlite3.Connection, date_str: str) -> dict:
     }
 
 
+def parse_date_range(start_date: str, end_date: str) -> tuple[str, str]:
+    try:
+        start = datetime.date.fromisoformat(start_date)
+        end = datetime.date.fromisoformat(end_date)
+    except ValueError as exc:
+        raise ValueError("Choose valid start and end dates.") from exc
+    if start > end:
+        raise ValueError("The start date must be on or before the end date.")
+    return start.isoformat(), end.isoformat()
+
+
+def compute_analytics_range(conn: sqlite3.Connection, start_date: str, end_date: str) -> dict:
+    paid_tickets = conn.execute(
+        "SELECT * FROM tickets WHERE business_date BETWEEN ? AND ? AND status = 'Paid'",
+        (start_date, end_date),
+    ).fetchall()
+    all_tickets = conn.execute(
+        "SELECT COUNT(*) FROM tickets WHERE business_date BETWEEN ? AND ?",
+        (start_date, end_date),
+    ).fetchone()[0]
+
+    gross_revenue = sum(int(row["total_ksh"]) for row in paid_tickets)
+    total_discounts = sum(int(row["discount_ksh"]) for row in paid_tickets)
+    settled_count = len(paid_tickets)
+    payment_breakdown = {"M-Pesa": 0, "Card": 0, "Cash": 0}
+    for ticket in paid_tickets:
+        payment_breakdown[ticket["payment_method"]] += int(ticket["total_ksh"])
+
+    stylist_rows = conn.execute(
+        "SELECT id, name, role, avatar_url, commission_rate FROM stylists"
+    ).fetchall()
+    stylist_stats = {
+        row["id"]: {
+            "stylist_id": row["id"],
+            "name": row["name"],
+            "role": row["role"],
+            "avatar_url": row["avatar_url"],
+            "commission_rate": row["commission_rate"],
+            "revenue_ksh": 0,
+            "commission_ksh": 0,
+            "services_count": 0,
+        }
+        for row in stylist_rows
+    }
+    item_rows = conn.execute(
+        """
+        SELECT ti.stylist_id, ti.line_total_ksh, ti.commission_ksh, ti.quantity
+        FROM ticket_items ti
+        JOIN tickets t ON ti.ticket_id = t.id
+        WHERE t.business_date BETWEEN ? AND ? AND t.status = 'Paid'
+        """,
+        (start_date, end_date),
+    ).fetchall()
+    total_commissions = 0
+    for item in item_rows:
+        stylist_id = item["stylist_id"]
+        commission = int(item["commission_ksh"])
+        total_commissions += commission
+        if stylist_id in stylist_stats:
+            stats = stylist_stats[stylist_id]
+            stats["revenue_ksh"] += int(item["line_total_ksh"])
+            stats["commission_ksh"] += commission
+            stats["services_count"] += int(item["quantity"])
+
+    appointment_rows = conn.execute(
+        "SELECT status, COUNT(*) AS count FROM appointments WHERE date BETWEEN ? AND ? GROUP BY status",
+        (start_date, end_date),
+    ).fetchall()
+    low_stock_count = conn.execute(
+        "SELECT COUNT(*) FROM catalog_items WHERE kind = 'product' AND active = 1 AND stock_qty <= 5"
+    ).fetchone()[0]
+
+    return {
+        "date": end_date,
+        "start_date": start_date,
+        "end_date": end_date,
+        "gross_revenue_ksh": gross_revenue,
+        "total_discounts_ksh": total_discounts,
+        "settled_tickets": settled_count,
+        "total_tickets": all_tickets,
+        "avg_ticket_ksh": round(gross_revenue / settled_count) if settled_count else 0,
+        "total_commissions_ksh": total_commissions,
+        "payment_breakdown": payment_breakdown,
+        "stylist_leaderboard": sorted(stylist_stats.values(), key=lambda row: row["revenue_ksh"], reverse=True),
+        "appointment_counts": {row["status"]: row["count"] for row in appointment_rows},
+        "low_stock_count": low_stock_count,
+    }
+
+
 def compute_revenue_trend(conn: sqlite3.Connection, end_date: str, days: int) -> list[dict]:
     end = datetime.date.fromisoformat(end_date)
     start = end - datetime.timedelta(days=days - 1)
@@ -1494,8 +1583,18 @@ def outstanding_commission_items(conn: sqlite3.Connection, stylist_id: str) -> l
     ).fetchall()
 
 
-def fetch_tickets(conn: sqlite3.Connection, date_str: str | None = None) -> list[dict]:
-    if date_str:
+def fetch_tickets(
+    conn: sqlite3.Connection,
+    date_str: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> list[dict]:
+    if start_date and end_date:
+        t_rows = conn.execute(
+            "SELECT * FROM tickets WHERE business_date BETWEEN ? AND ? ORDER BY created_at DESC",
+            (start_date, end_date),
+        ).fetchall()
+    elif date_str:
         t_rows = conn.execute(
             "SELECT * FROM tickets WHERE business_date = ? ORDER BY created_at DESC",
             (date_str,),
@@ -2002,7 +2101,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                         self._send_json(200, report)
                     return
 
-                if path in ("/api/tickets", "/api/analytics", "/api/analytics/trend", "/api/ledger/export") and user["role"] != "admin":
+                if path in ("/api/tickets", "/api/analytics", "/api/analytics/trend", "/api/ledger/report", "/api/ledger/export") and user["role"] != "admin":
                     self._send_json(403, {"error": "Administrator access is required."})
                     return
 
@@ -2125,6 +2224,26 @@ class SalonHandler(BaseHTTPRequestHandler):
                     self._send_json(200, {"tickets": fetch_tickets(conn, filter_date)})
                     return
 
+                if path == "/api/ledger/report":
+                    try:
+                        start_date, end_date = parse_date_range(
+                            qs.get("start", [""])[0],
+                            qs.get("end", [""])[0],
+                        )
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    self._send_json(
+                        200,
+                        {
+                            "start_date": start_date,
+                            "end_date": end_date,
+                            "analytics": compute_analytics_range(conn, start_date, end_date),
+                            "tickets": fetch_tickets(conn, start_date=start_date, end_date=end_date),
+                        },
+                    )
+                    return
+
                 if path == "/api/analytics":
                     self._send_json(200, compute_analytics(conn, date_str))
                     return
@@ -2145,7 +2264,19 @@ class SalonHandler(BaseHTTPRequestHandler):
                     return
 
                 if path == "/api/ledger/export":
-                    tickets = fetch_tickets(conn, date_str)
+                    start_date = qs.get("start", [None])[0]
+                    end_date = qs.get("end", [None])[0]
+                    if start_date is not None or end_date is not None:
+                        try:
+                            start_date, end_date = parse_date_range(start_date or "", end_date or "")
+                        except ValueError as exc:
+                            self._send_json(400, {"error": str(exc)})
+                            return
+                        tickets = fetch_tickets(conn, start_date=start_date, end_date=end_date)
+                        filename = f"salon-pro-ledger-{start_date}-to-{end_date}.csv"
+                    else:
+                        tickets = fetch_tickets(conn, date_str)
+                        filename = f"salon-pro-ledger-{date_str}.csv"
                     buf = io.StringIO()
                     writer = csv.writer(buf)
                     writer.writerow([
@@ -2179,7 +2310,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                             t["status"],
                             item_summary,
                         ])
-                    self._send_csv(f"salon-pro-ledger-{date_str}.csv", buf.getvalue())
+                    self._send_csv(filename, buf.getvalue())
                     return
 
                 self._send_json(404, {"error": f"Unknown endpoint: {path}"})

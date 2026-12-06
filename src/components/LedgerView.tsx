@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Download, Eye, Ban, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { CalendarDays, Download, Eye, Ban, X } from 'lucide-react';
 import type { DailyAnalytics, PaymentMethod, Ticket } from '../types';
 import { formatKsh, salonApi } from '../api/client';
 import { StatusBadge } from './StatusBadge';
@@ -7,31 +7,60 @@ import { StylistAvatar } from './StylistAvatar';
 
 interface LedgerViewProps {
   date: string;
-  analytics: DailyAnalytics;
-  tickets: Ticket[];
   onVoidTicket: (ticketId: string) => Promise<void>;
 }
 
 export function LedgerView({
   date,
-  analytics,
-  tickets,
   onVoidTicket,
 }: LedgerViewProps) {
+  const [startDate, setStartDate] = useState(date);
+  const [endDate, setEndDate] = useState(date);
+  const [report, setReport] = useState<{ analytics: DailyAnalytics; tickets: Ticket[] } | null>(null);
+  const [reportLoading, setReportLoading] = useState(true);
+  const [reportError, setReportError] = useState('');
   const [inspectTicket, setInspectTicket] = useState<Ticket | null>(null);
   const [confirmVoidId, setConfirmVoidId] = useState<string>('');
   const [voiding, setVoiding] = useState(false);
 
+  const loadReport = useCallback(async () => {
+    if (!startDate || !endDate || startDate > endDate) {
+      setReport(null);
+      setReportError('Choose a valid date range.');
+      setReportLoading(false);
+      return;
+    }
+    setReportLoading(true);
+    setReportError('');
+    setReport(null);
+    try {
+      const result = await salonApi.ledgerReport(startDate, endDate);
+      setReport({ analytics: result.analytics, tickets: result.tickets });
+    } catch (cause) {
+      setReport(null);
+      setReportError(cause instanceof Error ? cause.message : 'Unable to load the report.');
+    } finally {
+      setReportLoading(false);
+    }
+  }, [startDate, endDate]);
+
+  useEffect(() => {
+    void loadReport();
+  }, [loadReport]);
+
+  const analytics = report?.analytics;
+  const tickets = report?.tickets ?? [];
   const paymentMethods: PaymentMethod[] = ['M-Pesa', 'Card', 'Cash'];
   const maxMethodRevenue = Math.max(
     1,
-    ...paymentMethods.map((m) => analytics.payment_breakdown[m] || 0)
+    ...paymentMethods.map((m) => analytics?.payment_breakdown[m] || 0)
   );
 
   const handleConfirmVoid = async (ticketId: string) => {
     setVoiding(true);
     try {
       await onVoidTicket(ticketId);
+      await loadReport();
       setConfirmVoidId('');
       setInspectTicket(null);
     } finally {
@@ -43,49 +72,63 @@ export function LedgerView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-[#2563EB]">Daily Reconciliation</p>
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.24em] text-[#2563EB]">Financial Reports</p>
           <h1 className="font-serif-editorial text-3xl font-semibold tracking-tight text-[#14213D]">
             Financial Ledger
           </h1>
           <p className="text-sm text-[#667085] mt-1">
-            Daily sales settlement, tender reconciliation, and stylist commissions for {date}
+            Sales settlement, tender reconciliation, and stylist commissions from {startDate} to {endDate}
           </p>
         </div>
 
         <a
-          href={salonApi.exportLedgerUrl(date)}
+          href={salonApi.exportLedgerUrl(startDate, endDate)}
+          aria-disabled={!startDate || !endDate || startDate > endDate}
           download
-          className="h-11 px-5 rounded-lg bg-[#071426] hover:bg-[#071426] text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+          className={`h-11 px-5 rounded-lg bg-[#071426] hover:bg-[#071426] text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${!startDate || !endDate || startDate > endDate ? 'pointer-events-none opacity-50' : ''}`}
         >
           <Download className="h-4 w-4" />
           Download CSV
         </a>
       </div>
 
+      <section className="salon-card flex flex-wrap items-end justify-between gap-4 rounded-2xl p-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#14213D]"><CalendarDays className="h-4 w-4 text-[#0D6EFD]" />Select report dates</h2>
+          <p className="mt-1 text-xs text-[#64748B]">The selected dates are included in the report.</p>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs font-semibold text-[#475467]">From<input type="date" value={startDate} max={endDate || undefined} onChange={(event) => setStartDate(event.target.value)} className="salon-input mt-1 block px-3 text-sm" /></label>
+          <label className="text-xs font-semibold text-[#475467]">To<input type="date" value={endDate} min={startDate || undefined} onChange={(event) => setEndDate(event.target.value)} className="salon-input mt-1 block px-3 text-sm" /></label>
+        </div>
+      </section>
+
+      {reportError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{reportError}</p>}
+
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="salon-card rounded-2xl p-5">
           <p className="text-xs font-semibold text-[#667085]">Gross Settled Revenue</p>
           <p className="tabular-ksh text-2xl font-bold text-[#14213D] mt-2">
-            {formatKsh(analytics.gross_revenue_ksh)}
+            {reportLoading ? '…' : formatKsh(analytics?.gross_revenue_ksh ?? 0)}
           </p>
         </div>
         <div className="salon-card rounded-2xl p-5">
           <p className="text-xs font-semibold text-[#667085]">Settled Tickets</p>
           <p className="tabular-ksh text-2xl font-bold text-[#14213D] mt-2">
-            {analytics.settled_tickets}
+            {reportLoading ? '…' : analytics?.settled_tickets ?? 0}
           </p>
         </div>
         <div className="salon-card rounded-2xl p-5">
           <p className="text-xs font-semibold text-[#667085]">Average Ticket</p>
           <p className="tabular-ksh text-2xl font-bold text-[#14213D] mt-2">
-            {formatKsh(analytics.avg_ticket_ksh)}
+            {reportLoading ? '…' : formatKsh(analytics?.avg_ticket_ksh ?? 0)}
           </p>
         </div>
         <div className="salon-card rounded-2xl p-5">
           <p className="text-xs font-semibold text-[#667085]">Stylist Commissions</p>
           <p className="tabular-ksh text-2xl font-bold text-[#6D28D9] mt-2">
-            {formatKsh(analytics.total_commissions_ksh)}
+            {reportLoading ? '…' : formatKsh(analytics?.total_commissions_ksh ?? 0)}
           </p>
         </div>
       </div>
@@ -98,7 +141,7 @@ export function LedgerView({
           </h2>
           <div className="space-y-4">
             {paymentMethods.map((method) => {
-              const amount = analytics.payment_breakdown[method] || 0;
+              const amount = analytics?.payment_breakdown[method] || 0;
               const pct = Math.round((amount / maxMethodRevenue) * 100);
               return (
                 <div key={method} className="space-y-1.5">
@@ -125,7 +168,7 @@ export function LedgerView({
             Stylist Commission Breakdown
           </h2>
           <div className="divide-y divide-[#E1E7F0]">
-            {analytics.stylist_leaderboard.map((row) => (
+            {(analytics?.stylist_leaderboard ?? []).map((row) => (
               <div
                 key={row.stylist_id}
                 className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
@@ -162,15 +205,17 @@ export function LedgerView({
             Ticket Register
           </h2>
           <span className="text-xs font-semibold text-[#667085] tabular-ksh">
-            {tickets.length} transactions
+            {reportLoading ? 'Loading…' : `${tickets.length} transactions`}
           </span>
         </div>
 
-        {tickets.length === 0 ? (
+        {reportLoading ? (
+          <p className="p-10 text-center text-sm text-[#667085]">Loading report…</p>
+        ) : tickets.length === 0 ? (
           <div className="p-10 text-center">
-            <p className="text-sm font-semibold text-[#14213D]">No tickets settled for this date</p>
+            <p className="text-sm font-semibold text-[#14213D]">No tickets found for these dates</p>
             <p className="text-xs text-[#667085] mt-1">
-              Settle a client ticket in Point of Sale to populate the register.
+              Settled and voided tickets in this date range will appear here.
             </p>
           </div>
         ) : (
@@ -179,6 +224,7 @@ export function LedgerView({
               <thead>
                 <tr className="bg-[#F4F7FC] border-b border-[#E1E7F0] text-xs font-semibold text-[#667085]">
                   <th className="py-3 px-5">Ticket #</th>
+                  <th className="py-3 px-5">Date</th>
                   <th className="py-3 px-5">Client</th>
                   <th className="py-3 px-5">Tender</th>
                   <th className="py-3 px-5">Status</th>
@@ -191,6 +237,9 @@ export function LedgerView({
                   <tr key={tkt.id} className="hover:bg-[#F4F7FC] transition-colors">
                     <td className="py-3.5 px-5 font-semibold text-[#14213D] tabular-ksh whitespace-nowrap">
                       {tkt.ticket_number}
+                    </td>
+                    <td className="py-3.5 px-5 text-xs text-[#475467] whitespace-nowrap">
+                      {tkt.business_date}
                     </td>
                     <td className="py-3.5 px-5">
                       <p className="font-semibold text-[#14213D]">{tkt.client_name}</p>
