@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { KeyRound, Plus, UserRound, UserRoundX, X } from 'lucide-react';
+import { Archive, KeyRound, Plus, UserRound, UserRoundX, X } from 'lucide-react';
 import type { StaffUser } from '../types';
 import { salonApi } from '../api/client';
 import { ProfileImagePicker } from './ProfileImagePicker';
@@ -87,6 +87,18 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
       onNotify(employee.active ? 'Employee access disabled' : 'Employee access restored');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update employee access.');
+    }
+  };
+
+  const handleArchiveEmployee = async (employee: StaffUser) => {
+    if (!window.confirm(`Remove ${employee.name} from the employee list? Their sign-in will be disabled, and historical records will be retained.`)) return;
+    setError('');
+    try {
+      await salonApi.archiveEmployee(employee.id);
+      await loadEmployees();
+      onNotify('Employee profile archived');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to remove employee profile.');
     }
   };
 
@@ -204,6 +216,7 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
                   {employee.active ? <UserRoundX className="h-3.5 w-3.5" /> : <UserRound className="h-3.5 w-3.5" />}
                   {employee.active ? 'Disable access' : 'Enable access'}
                 </button>
+                <button type="button" onClick={() => void handleArchiveEmployee(employee)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#FECACA] px-3 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2]"><Archive className="h-3.5 w-3.5" />Remove profile</button>
                 {isSuperadmin && <button type="button" onClick={() => void handleResetPassword(employee)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E1E7F0] px-3 text-xs font-semibold text-[#344054] hover:bg-[#F4F7FC]"><KeyRound className="h-3.5 w-3.5" />Reset password</button>}
               </div>
             </article>

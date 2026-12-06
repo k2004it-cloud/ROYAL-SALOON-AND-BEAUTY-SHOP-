@@ -257,6 +257,13 @@ class AdminFeaturesApiTests(unittest.TestCase):
             {"username": "clientlookup", "password": "Employee!Password123", "role": "employee"},
         )
         self.assertEqual(status, 200)
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/change-password",
+            {"new_password": "ClientLookup!NewPassword123"},
+        )
+        self.assertEqual(status, 200)
 
         status, response = self.request(
             self.admin_opener,
@@ -293,6 +300,13 @@ class AdminFeaturesApiTests(unittest.TestCase):
             "POST",
             "/api/auth/login",
             {"username": "walkinstylist", "password": "Employee!Password123", "role": "employee"},
+        )
+        self.assertEqual(status, 200)
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/change-password",
+            {"new_password": "WalkinStylist!NewPassword123"},
         )
         self.assertEqual(status, 200)
 
@@ -364,6 +378,77 @@ class AdminFeaturesApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertIn("automatically", response["error"])
+
+    def test_admin_can_archive_employee_without_deleting_history(self) -> None:
+        status, response = self.request(
+            self.admin_opener,
+            "POST",
+            "/api/employees",
+            {
+                "name": "Archived Stylist",
+                "username": "archivedstylist",
+                "email": "archivedstylist@example.test",
+                "job_title": "Stylist",
+                "password": "Employee!Password123",
+            },
+        )
+        self.assertEqual(status, 201)
+        employee = response["employee"]
+        employee_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/login",
+            {"username": "archivedstylist", "password": "Employee!Password123", "role": "employee"},
+        )
+        self.assertEqual(status, 200)
+
+        status, response = self.request(
+            self.admin_opener,
+            "DELETE",
+            f"/api/employees/{employee['id']}",
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(response["archived"])
+        self.assertEqual(self.request(employee_opener, "GET", "/api/auth/me")[0], 401)
+
+        status, response = self.request(self.admin_opener, "GET", "/api/employees")
+        self.assertEqual(status, 200)
+        self.assertNotIn(employee["id"], {item["id"] for item in response["employees"]})
+
+        conn = salon_api.get_conn()
+        try:
+            archived_user = conn.execute("SELECT active, archived FROM users WHERE id = ?", (employee["id"],)).fetchone()
+            stylist = conn.execute("SELECT active FROM stylists WHERE id = ?", (employee["stylist_id"],)).fetchone()
+        finally:
+            conn.close()
+        self.assertEqual((archived_user["active"], archived_user["archived"]), (0, 1))
+        self.assertEqual(stylist["active"], 0)
+
+    def test_employee_cannot_archive_another_employee(self) -> None:
+        status, response = self.request(
+            self.admin_opener,
+            "POST",
+            "/api/employees",
+            {
+                "name": "Archive Target",
+                "username": "archivetarget",
+                "email": "archivetarget@example.test",
+                "job_title": "Stylist",
+                "password": "Employee!Password123",
+            },
+        )
+        self.assertEqual(status, 201)
+        employee_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/login",
+            {"username": "archivetarget", "password": "Employee!Password123", "role": "employee"},
+        )
+        self.assertEqual(status, 200)
+        status, _ = self.request(employee_opener, "DELETE", f"/api/employees/{response['employee']['id']}")
+        self.assertEqual(status, 403)
 
     def test_password_change_keeps_current_session_and_revokes_other_sessions(self) -> None:
         other_admin_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))

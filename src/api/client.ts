@@ -151,6 +151,10 @@ export const salonApi = {
     });
   },
 
+  archiveEmployee(id: string): Promise<{ archived: boolean; id: string }> {
+    return apiRequest(`/api/employees/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
   updateBusinessSettings(payload: Pick<BusinessSettings, 'business_name' | 'phone' | 'email' | 'address' | 'opening_time' | 'closing_time'>): Promise<{ settings: BusinessSettings }> {
     return apiRequest('/api/settings/business', {
       method: 'PATCH',

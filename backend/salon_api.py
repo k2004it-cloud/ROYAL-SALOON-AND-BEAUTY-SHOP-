@@ -206,6 +206,9 @@ def init_db() -> None:
                     "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_change_required INTEGER NOT NULL DEFAULT 0"
                 )
                 conn.execute(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS archived INTEGER NOT NULL DEFAULT 0"
+                )
+                conn.execute(
                     "ALTER TABLE business_settings ADD COLUMN IF NOT EXISTS attendance_qr_token TEXT NOT NULL DEFAULT ''"
                 )
 
@@ -243,6 +246,7 @@ def init_db() -> None:
                 role TEXT NOT NULL CHECK(role IN ('admin', 'employee')),
                 is_superadmin INTEGER NOT NULL DEFAULT 0,
                 password_change_required INTEGER NOT NULL DEFAULT 0,
+                archived INTEGER NOT NULL DEFAULT 0,
                 active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
             );
@@ -571,6 +575,8 @@ def init_db() -> None:
             cur.execute("ALTER TABLE users ADD COLUMN is_superadmin INTEGER NOT NULL DEFAULT 0")
         if "password_change_required" not in user_columns:
             cur.execute("ALTER TABLE users ADD COLUMN password_change_required INTEGER NOT NULL DEFAULT 0")
+        if "archived" not in user_columns:
+            cur.execute("ALTER TABLE users ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
         cur.execute("CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
         if not cur.execute("SELECT 1 FROM app_migrations WHERE name = 'separate_superadmin_from_admin'").fetchone():
             # Remove the legacy first-admin promotion once, while preserving
@@ -2006,7 +2012,7 @@ class SalonHandler(BaseHTTPRequestHandler):
 
                 if path == "/api/employees":
                     employees = conn.execute(
-                        "SELECT id, name, username, email, phone, job_title, stylist_id, avatar_url, role, active, password_change_required, created_at FROM users WHERE role = 'employee' ORDER BY name"
+                        "SELECT id, name, username, email, phone, job_title, stylist_id, avatar_url, role, active, password_change_required, created_at FROM users WHERE role = 'employee' AND archived = 0 ORDER BY name"
                     ).fetchall()
                     self._send_json(200, {"employees": [_public_user(row) | {"created_at": row["created_at"]} for row in employees]})
                     return
@@ -3699,7 +3705,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                         self._send_json(403, {"error": "Administrator access is required."})
                         return
                     employee_id = path.rsplit("/", 1)[-1]
-                    employee = conn.execute("SELECT * FROM users WHERE id = ?", (employee_id,)).fetchone()
+                    employee = conn.execute("SELECT * FROM users WHERE id = ? AND archived = 0", (employee_id,)).fetchone()
                     if not employee or employee["role"] != "employee":
                         self._send_json(404, {"error": "Employee account not found."})
                         return
@@ -4016,6 +4022,30 @@ class SalonHandler(BaseHTTPRequestHandler):
                     return
                 if bool(user["password_change_required"]):
                     self._send_json(403, {"error": "Change your temporary password before continuing.", "password_change_required": True})
+                    return
+                if path.startswith("/api/employees/"):
+                    if user["role"] != "admin":
+                        self._send_json(403, {"error": "Administrator access is required."})
+                        return
+                    employee_id = path.rsplit("/", 1)[-1]
+                    employee = conn.execute(
+                        "SELECT id, stylist_id FROM users WHERE id = ? AND role = 'employee' AND archived = 0",
+                        (employee_id,),
+                    ).fetchone()
+                    if not employee:
+                        self._send_json(404, {"error": "Employee account not found."})
+                        return
+                    conn.execute(
+                        "UPDATE users SET archived = 1, active = 0 WHERE id = ?",
+                        (employee_id,),
+                    )
+                    if employee["stylist_id"]:
+                        conn.execute("UPDATE stylists SET active = 0 WHERE id = ?", (employee["stylist_id"],))
+                    conn.execute("DELETE FROM sessions WHERE user_id = ?", (employee_id,))
+                    conn.execute("DELETE FROM password_reset_tokens WHERE user_id = ?", (employee_id,))
+                    _record_audit_event(conn, user, "archive", "employee", "Employee account archived; historical records retained.", employee_id)
+                    conn.commit()
+                    self._send_json(200, {"archived": True, "id": employee_id})
                     return
                 if path.startswith("/api/appointments/"):
                     if user["role"] != "admin":
