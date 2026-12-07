@@ -524,6 +524,95 @@ class AdminFeaturesApiTests(unittest.TestCase):
         status, _ = self.request(employee_opener, "DELETE", f"/api/employees/{response['employee']['id']}")
         self.assertEqual(status, 403)
 
+    def test_superadmin_can_permanently_delete_admin_and_revoke_access(self) -> None:
+        superadmin_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        status, response = self.request(
+            superadmin_opener,
+            "POST",
+            "/api/auth/setup/superadmin",
+            {
+                "name": "Salon Owner",
+                "username": "salonowner",
+                "email": "owner@example.test",
+                "password": "Owner!Password123",
+            },
+        )
+        self.assertEqual(status, 201)
+        superadmin_id = response["user"]["id"]
+
+        status, response = self.request(
+            superadmin_opener,
+            "POST",
+            "/api/superadmin/admins",
+            {
+                "name": "Admin To Remove",
+                "username": "removeme",
+                "email": "removeme@example.test",
+                "password": "Remove!Password123",
+            },
+        )
+        self.assertEqual(status, 201)
+        admin_id = response["admin"]["id"]
+        admin_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        status, _ = self.request(
+            admin_opener,
+            "POST",
+            "/api/auth/login",
+            {"username": "removeme", "password": "Remove!Password123", "role": "admin"},
+        )
+        self.assertEqual(status, 200)
+
+        conn = salon_api.get_conn()
+        try:
+            now = datetime.datetime.now().isoformat(timespec="seconds")
+            conn.execute(
+                """
+                INSERT INTO staff_tasks
+                    (id, title, assigned_to_user_id, created_by_user_id, status, created_at, updated_at)
+                VALUES ('delete-admin-task', 'Retained task', ?, ?, 'assigned', ?, ?)
+                """,
+                (admin_id, admin_id, now, now),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        status, response = self.request(
+            self.admin_opener,
+            "DELETE",
+            f"/api/superadmin/admins/{admin_id}",
+        )
+        self.assertEqual(status, 403)
+
+        status, response = self.request(
+            superadmin_opener,
+            "DELETE",
+            f"/api/superadmin/admins/{admin_id}",
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(response["deleted"])
+        self.assertEqual(response["id"], admin_id)
+        self.assertEqual(self.request(admin_opener, "GET", "/api/auth/me")[0], 401)
+
+        status, response = self.request(superadmin_opener, "GET", "/api/superadmin/admins")
+        self.assertEqual(status, 200)
+        self.assertNotIn(admin_id, {account["id"] for account in response["admins"]})
+
+        conn = salon_api.get_conn()
+        try:
+            self.assertIsNone(conn.execute("SELECT id FROM users WHERE id = ?", (admin_id,)).fetchone())
+            task = conn.execute(
+                "SELECT assigned_to_user_id, created_by_user_id FROM staff_tasks WHERE id = 'delete-admin-task'"
+            ).fetchone()
+            audit = conn.execute(
+                "SELECT action FROM audit_logs WHERE entity_type = 'admin_account' AND entity_id = ? AND action = 'delete'",
+                (admin_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        self.assertEqual((task["assigned_to_user_id"], task["created_by_user_id"]), (superadmin_id, superadmin_id))
+        self.assertEqual(audit["action"], "delete")
+
     def test_password_change_keeps_current_session_and_revokes_other_sessions(self) -> None:
         other_admin_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
         status, _ = self.request(

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { KeyRound, LockKeyhole, Plus, ShieldCheck, UserRoundX } from 'lucide-react';
+import { KeyRound, LockKeyhole, Plus, ShieldCheck, Trash2, UserRoundX } from 'lucide-react';
 import type { StaffUser } from '../types';
 import { salonApi } from '../api/client';
 import { ProfileImagePicker } from './ProfileImagePicker';
@@ -16,6 +16,7 @@ export function AdminAccountsView({ onNotify }: { onNotify: (message: string) =>
   const [avatarUrl, setAvatarUrl] = useState('');
   const [temporaryCredential, setTemporaryCredential] = useState<{ username: string; password: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deletingAdminId, setDeletingAdminId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const loadAdmins = useCallback(async () => {
@@ -60,6 +61,21 @@ export function AdminAccountsView({ onNotify }: { onNotify: (message: string) =>
     }
   };
 
+  const handleDelete = async (admin: StaffUser) => {
+    if (!window.confirm(`Permanently delete the Admin profile for ${admin.name} (@${admin.username})? This cannot be undone. Their sign-in will be revoked. Audit history and records they created will be retained.`)) return;
+    setError('');
+    setDeletingAdminId(admin.id);
+    try {
+      await salonApi.deleteAdminAccount(admin.id);
+      await loadAdmins();
+      onNotify('Admin profile permanently deleted');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to permanently delete Admin profile.');
+    } finally {
+      setDeletingAdminId(null);
+    }
+  };
+
   const handleResetPassword = async (admin: StaffUser) => {
     if (!window.confirm(`Issue a temporary password for ${admin.name}? Their current sessions will be signed out.`)) return;
     setError('');
@@ -96,7 +112,7 @@ export function AdminAccountsView({ onNotify }: { onNotify: (message: string) =>
   return (
     <section className="salon-card space-y-5 rounded-2xl p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><p className="mb-1 inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#0B5ED7]"><ShieldCheck className="h-3.5 w-3.5" />Superadmin controls</p><h2 className="text-xl font-bold text-[#14213D]">Admin accounts</h2><p className="mt-1 text-xs text-[#64748B]">Create, disable, restore, or help an Admin regain account access.</p></div>
+        <div><p className="mb-1 inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#0B5ED7]"><ShieldCheck className="h-3.5 w-3.5" />Superadmin controls</p><h2 className="text-xl font-bold text-[#14213D]">Admin accounts</h2><p className="mt-1 text-xs text-[#64748B]">Create, manage access, reset passwords, or permanently delete Admin profiles.</p></div>
         <button type="button" onClick={() => { setError(''); setFormOpen((open) => !open); }} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#0B5ED7] px-4 text-xs font-bold text-white"><Plus className="h-4 w-4" />Add Admin</button>
       </div>
 
@@ -113,7 +129,7 @@ export function AdminAccountsView({ onNotify }: { onNotify: (message: string) =>
         <div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => setFormOpen(false)} className="h-10 rounded-lg border border-[#DDE6F1] px-4 text-xs font-semibold text-[#344054]">Cancel</button><button disabled={busy} className="h-10 rounded-lg bg-[#0B5ED7] px-4 text-xs font-bold text-white disabled:opacity-60">{busy ? 'Creating…' : 'Create Admin'}</button></div>
       </form>}
 
-      {loading ? <p className="py-5 text-center text-sm text-[#64748B]">Loading Admin accounts…</p> : admins.length === 0 ? <p className="rounded-xl bg-[#F8FAFD] px-4 py-6 text-center text-sm text-[#64748B]">No additional Admin accounts have been created.</p> : <div className="grid gap-3 lg:grid-cols-2">{admins.map((admin) => <article key={admin.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E1E7F0] p-4"><div className="flex min-w-0 items-center gap-3"><StylistAvatar src={admin.avatar_url} name={admin.name} size="md" /><div className="min-w-0"><p className="truncate text-sm font-bold text-[#14213D]">{admin.name}</p><p className="truncate text-xs text-[#475467]">@{admin.username} · {admin.email}</p><span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${admin.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{admin.active ? 'Active' : 'Disabled'}</span></div></div><div className="flex items-center gap-2"><button type="button" onClick={() => void handleResetPassword(admin)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DDE6F1] px-3 text-xs font-semibold text-[#344054]"><KeyRound className="h-3.5 w-3.5" />Reset password</button><button type="button" onClick={() => void handleToggle(admin)} aria-label={`${admin.active ? 'Disable' : 'Restore'} ${admin.name}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DDE6F1] px-3 text-xs font-semibold text-[#344054]">{admin.active ? <><UserRoundX className="h-3.5 w-3.5" />Disable</> : <><LockKeyhole className="h-3.5 w-3.5" />Restore</>}</button></div></article>)}</div>}
+      {loading ? <p className="py-5 text-center text-sm text-[#64748B]">Loading Admin accounts…</p> : admins.length === 0 ? <p className="rounded-xl bg-[#F8FAFD] px-4 py-6 text-center text-sm text-[#64748B]">No additional Admin accounts have been created.</p> : <div className="grid gap-3 lg:grid-cols-2">{admins.map((admin) => <article key={admin.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E1E7F0] p-4"><div className="flex min-w-0 items-center gap-3"><StylistAvatar src={admin.avatar_url} name={admin.name} size="md" /><div className="min-w-0"><p className="truncate text-sm font-bold text-[#14213D]">{admin.name}</p><p className="truncate text-xs text-[#475467]">@{admin.username} · {admin.email}</p><span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${admin.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{admin.active ? 'Active' : 'Disabled'}</span></div></div><div className="flex flex-wrap items-center justify-end gap-2"><button type="button" onClick={() => void handleResetPassword(admin)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DDE6F1] px-3 text-xs font-semibold text-[#344054]"><KeyRound className="h-3.5 w-3.5" />Reset password</button><button type="button" onClick={() => void handleToggle(admin)} aria-label={`${admin.active ? 'Disable' : 'Restore'} ${admin.name}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DDE6F1] px-3 text-xs font-semibold text-[#344054]">{admin.active ? <><UserRoundX className="h-3.5 w-3.5" />Disable</> : <><LockKeyhole className="h-3.5 w-3.5" />Restore</>}</button><button type="button" onClick={() => void handleDelete(admin)} disabled={deletingAdminId === admin.id} aria-label={`Permanently delete ${admin.name}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"><Trash2 className="h-3.5 w-3.5" />{deletingAdminId === admin.id ? 'Deleting…' : 'Delete permanently'}</button></div></article>)}</div>}
     </section>
   );
 }

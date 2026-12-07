@@ -137,6 +137,10 @@ export const salonApi = {
     return apiRequest(`/api/superadmin/admins/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ active }) });
   },
 
+  deleteAdminAccount(id: string): Promise<{ deleted: boolean; id: string }> {
+    return apiRequest(`/api/superadmin/admins/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
   resetAdminPassword(id: string): Promise<{ username: string; temporary_password: string }> {
     return apiRequest(`/api/superadmin/admins/${encodeURIComponent(id)}/reset-password`, { method: 'POST', body: JSON.stringify({}) });
   },

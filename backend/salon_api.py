@@ -4154,6 +4154,43 @@ class SalonHandler(BaseHTTPRequestHandler):
                 if bool(user["password_change_required"]):
                     self._send_json(403, {"error": "Change your temporary password before continuing.", "password_change_required": True})
                     return
+                if path.startswith("/api/superadmin/admins/"):
+                    if not bool(user["is_superadmin"]):
+                        self._send_json(403, {"error": "Superadmin access is required to delete Admin accounts."})
+                        return
+                    admin_id = path.rsplit("/", 1)[-1]
+                    admin = conn.execute(
+                        "SELECT id, username FROM users WHERE id = ? AND role = 'admin' AND is_superadmin = 0",
+                        (admin_id,),
+                    ).fetchone()
+                    if not admin:
+                        self._send_json(404, {"error": "Admin account not found."})
+                        return
+                    if conn.execute(
+                        "SELECT 1 FROM commission_payouts WHERE employee_user_id = ? LIMIT 1",
+                        (admin_id,),
+                    ).fetchone():
+                        self._send_json(409, {"error": "This Admin account is linked to commission payout history and cannot be permanently deleted."})
+                        return
+                    conn.execute(
+                        "UPDATE staff_tasks SET assigned_to_user_id = ?, created_by_user_id = ? WHERE assigned_to_user_id = ? OR created_by_user_id = ?",
+                        (user["id"], user["id"], admin_id, admin_id),
+                    )
+                    conn.execute(
+                        "UPDATE inventory_reports SET created_by_user_id = ? WHERE created_by_user_id = ?",
+                        (user["id"], admin_id),
+                    )
+                    conn.execute(
+                        "UPDATE commission_payouts SET recorded_by_user_id = ? WHERE recorded_by_user_id = ?",
+                        (user["id"], admin_id),
+                    )
+                    account_key = hashlib.sha256(admin["username"].strip().lower().encode("utf-8")).hexdigest()
+                    conn.execute("DELETE FROM auth_attempts WHERE account_key = ?", (account_key,))
+                    _record_audit_event(conn, user, "delete", "admin_account", f"Admin account @{admin['username']} permanently deleted by Superadmin.", admin_id)
+                    conn.execute("DELETE FROM users WHERE id = ?", (admin_id,))
+                    conn.commit()
+                    self._send_json(200, {"deleted": True, "id": admin_id})
+                    return
                 if path.startswith("/api/employees/"):
                     if user["role"] != "admin":
                         self._send_json(403, {"error": "Administrator access is required."})
