@@ -27,6 +27,7 @@ export type WorkspaceTab =
   | 'training';
 
 export type StaffRole = 'superadmin' | 'admin' | 'employee';
+export type CommissionLevel = 'amateur' | 'advanced' | 'pro';
 
 export function isAdminRole(role: StaffRole): boolean {
   return role === 'admin' || role === 'superadmin';
@@ -41,6 +42,7 @@ export interface StaffUser {
   avatar_url?: string;
   job_title?: string;
   stylist_id?: string;
+  commission_level?: CommissionLevel;
   role: StaffRole;
   active: boolean;
   password_change_required?: boolean;
@@ -173,10 +175,12 @@ export interface EmployeeEarningsReport {
   end_date: string;
   total_sales_ksh: number;
   total_commission_ksh: number;
+  total_tips_ksh: number;
+  total_earnings_ksh: number;
   commission_paid_ksh: number;
   commission_balance_ksh: number;
   ticket_count: number;
-  daily: Array<DailyRevenuePoint & { commission_ksh: number }>;
+  daily: Array<DailyRevenuePoint & { commission_ksh: number; tips_ksh: number }>;
   tickets: Array<{
     id: string;
     ticket_number: string;
@@ -188,6 +192,7 @@ export interface EmployeeEarningsReport {
     transaction_reference: string;
     attributed_sales_ksh: number;
     commission_ksh: number;
+    tips_ksh: number;
     commission_paid_ksh: number;
     service_quantity: number;
     quantity: number;
@@ -227,6 +232,7 @@ export interface Stylist {
   specialty: string;
   avatar_url: string;
   commission_rate: number;
+  commission_level: CommissionLevel;
   active: number;
 }
 
@@ -238,6 +244,7 @@ export interface CatalogItem {
   description: string;
   price_ksh: number;
   commission_rate: number;
+  commission_rates?: Record<CommissionLevel, number>;
   duration_min: number;
   stock_qty: number;
   sku: string;
@@ -337,9 +344,10 @@ export interface StylistLeaderboardRow {
   name: string;
   role: string;
   avatar_url: string;
-  commission_rate: number;
+  commission_level: CommissionLevel;
   revenue_ksh: number;
   commission_ksh: number;
+  tips_ksh: number;
   services_count: number;
 }
 
@@ -351,6 +359,7 @@ export interface DailyAnalytics {
   total_tickets: number;
   avg_ticket_ksh: number;
   total_commissions_ksh: number;
+  total_tips_ksh: number;
   payment_breakdown: Record<PaymentMethod, number>;
   stylist_leaderboard: StylistLeaderboardRow[];
   appointment_counts: Record<string, number>;
@@ -377,14 +386,16 @@ export interface BootstrapPayload {
 
 export interface EmployeeDashboard {
   today_sales_ksh: number;
+  today_tips_ksh: number;
   clients_served_week: number;
   weekly_sales_ksh: number;
   weekly_commission_ksh: number;
+  weekly_tips_ksh: number;
   performance_percent: number;
   pending_tasks_count: number;
   overdue_tasks_count: number;
   low_stock_items: Array<{ id: string; name: string; stock_qty: number }>;
-  weekly_revenue: DailyRevenuePoint[];
+  weekly_revenue: Array<DailyRevenuePoint & { tips_ksh: number }>;
 }
 
 export interface TrainingOverview {

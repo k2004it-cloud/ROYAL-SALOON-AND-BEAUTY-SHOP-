@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Archive, KeyRound, Plus, UserRound, UserRoundX, X } from 'lucide-react';
-import type { StaffUser } from '../types';
+import { Archive, KeyRound, Percent, Plus, UserRound, UserRoundX, X } from 'lucide-react';
+import type { CommissionLevel, StaffUser } from '../types';
 import { salonApi } from '../api/client';
 import { ProfileImagePicker } from './ProfileImagePicker';
 import { StylistAvatar } from './StylistAvatar';
@@ -11,10 +11,22 @@ interface EmployeesViewProps {
   isSuperadmin?: boolean;
 }
 
+const COMMISSION_LEVELS: Array<{ value: CommissionLevel; label: string }> = [
+  { value: 'amateur', label: 'Amateur' },
+  { value: 'advanced', label: 'Advanced' },
+  { value: 'pro', label: 'Pro' },
+];
+
 export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: EmployeesViewProps) {
   const [employees, setEmployees] = useState<StaffUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [commissionEmployee, setCommissionEmployee] = useState<StaffUser | null>(null);
+  const [commissionLevel, setCommissionLevel] = useState<CommissionLevel>('amateur');
+  const [profileCommissionLevel, setProfileCommissionLevel] = useState<CommissionLevel>('amateur');
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -60,7 +72,10 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
     try {
       const temporaryUsername = username.trim();
       const temporaryPassword = password;
-      await salonApi.createEmployee({ name, username, email, phone, job_title: jobTitle, password, avatar_url: avatarUrl });
+      await salonApi.createEmployee({
+        name, username, email, phone, job_title: jobTitle, password, avatar_url: avatarUrl,
+        commission_level: commissionLevel,
+      });
       setTemporaryCredential({ username: temporaryUsername, password: temporaryPassword, name: name.trim() });
       setModalOpen(false);
       setName('');
@@ -76,6 +91,38 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
       setError(err instanceof Error ? err.message : 'Unable to create employee account.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openCommissionProfile = async (employee: StaffUser) => {
+    setCommissionEmployee(employee);
+    setProfileError('');
+    setLoadingProfile(true);
+    try {
+      const result = await salonApi.employeeCommissionLevel(employee.id);
+      setProfileCommissionLevel(result.commission_level);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Unable to load employee commission rates.');
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
+
+  const saveCommissionProfile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!commissionEmployee) return;
+    setProfileError('');
+    setSavingProfile(true);
+    try {
+      await salonApi.updateEmployeeCommissionLevel(commissionEmployee.id, profileCommissionLevel);
+      setCommissionEmployee(null);
+      await loadEmployees();
+      window.dispatchEvent(new CustomEvent('salon:workspace-updated'));
+      onNotify(`${commissionEmployee.name} assigned to the ${profileCommissionLevel} commission level`);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Unable to update employee commission rates.');
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -158,6 +205,7 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
           type="button"
           onClick={() => {
             setError('');
+            setCommissionLevel('amateur');
             setModalOpen(true);
           }}
           className="inline-flex h-11 items-center gap-2 self-start rounded-lg bg-gradient-to-r from-[#0D6EFD] to-[#0B5ED7] px-5 text-sm font-semibold text-white shadow-[0_10px_22px_-12px_rgba(13,110,253,0.28)] sm:self-auto"
@@ -197,6 +245,7 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
                   <p className="truncate text-xs text-[#64748B]">{employee.email}</p>
                   <p className="truncate text-xs text-[#64748B]">{employee.phone || 'Phone not added'}</p>
                   <p className="mt-1 inline-flex rounded-full bg-violet-50 px-2 py-1 text-[10px] font-bold text-violet-700">{employee.job_title || 'Employee'}</p>
+                  <p className="mt-1 inline-flex rounded-full bg-blue-50 px-2 py-1 text-[10px] font-bold capitalize text-blue-700">{employee.commission_level || 'amateur'} commission level</p>
                   {employee.password_change_required && <p className="mt-1 inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800">Temporary password: change required</p>}
                   <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#0B5ED7]">
                     <KeyRound className="h-3 w-3" />
@@ -216,6 +265,7 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
                   {employee.active ? <UserRoundX className="h-3.5 w-3.5" /> : <UserRound className="h-3.5 w-3.5" />}
                   {employee.active ? 'Disable access' : 'Enable access'}
                 </button>
+                <button type="button" onClick={() => void openCommissionProfile(employee)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E1E7F0] px-3 text-xs font-semibold text-[#344054] hover:bg-[#F4F7FC]"><Percent className="h-3.5 w-3.5" />Commission level</button>
                 <button type="button" onClick={() => void handleArchiveEmployee(employee)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#FECACA] px-3 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2]"><Archive className="h-3.5 w-3.5" />Remove profile</button>
                 {isSuperadmin && <button type="button" onClick={() => void handleResetPassword(employee)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E1E7F0] px-3 text-xs font-semibold text-[#344054] hover:bg-[#F4F7FC]"><KeyRound className="h-3.5 w-3.5" />Reset password</button>}
               </div>
@@ -267,7 +317,13 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
                 <label htmlFor="employee-password" className="mb-1.5 block text-xs font-semibold text-[#344054]">Temporary password (10+ characters)</label>
                 <input id="employee-password" type="password" autoComplete="new-password" minLength={10} value={password} onChange={(event) => setPassword(event.target.value)} required className="salon-input w-full px-3 text-sm" />
               </div>
-              <p className="text-xs text-[#667085]">Appointments and service commissions will be linked to this employee account and position.</p>
+              <label htmlFor="employee-commission-level" className="block text-xs font-semibold text-[#344054]">
+                Commission level
+                <select id="employee-commission-level" value={commissionLevel} onChange={(event) => setCommissionLevel(event.target.value as CommissionLevel)} required className="salon-input mt-1.5 w-full px-3 text-sm">
+                  {COMMISSION_LEVELS.map((level) => <option key={level.value} value={level.value}>{level.label}</option>)}
+                </select>
+                <span className="mt-1 block font-normal text-[#667085]">This level determines the employee’s percentage for each service. Set the three service rates in the Catalog.</span>
+              </label>
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setModalOpen(false)} className="h-11 rounded-lg border border-[#E1E7F0] px-4 text-sm font-semibold text-[#14213D]">
                   Cancel
@@ -277,6 +333,42 @@ export function EmployeesView({ onNotify, demoMode, isSuperadmin = false }: Empl
                 </button>
               </div>
             </form>
+          </section>
+        </div>
+      )}
+
+      {commissionEmployee && (
+        <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto overscroll-contain bg-[#071426]/50 p-4 sm:items-center">
+          <section className="salon-sheet my-auto max-h-[calc(100dvh-2rem)] w-full max-w-2xl space-y-5 overflow-y-auto overscroll-contain rounded-2xl p-6">
+            <div className="flex items-center justify-between border-b border-[#E1E7F0] pb-4">
+              <div>
+                <h2 className="font-serif-editorial text-2xl font-semibold text-[#14213D]">Commission level</h2>
+                <p className="mt-0.5 text-xs text-[#667085]">{commissionEmployee.name} · applies to future services</p>
+              </div>
+              <button type="button" onClick={() => setCommissionEmployee(null)} aria-label="Close commission rates" className="flex h-10 w-10 items-center justify-center rounded-lg text-[#667085] hover:bg-[#F1F4F9]">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {profileError && <p role="alert" className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#B91C1C]">{profileError}</p>}
+            {loadingProfile ? (
+              <p className="py-6 text-center text-sm text-[#667085]">Loading commission level…</p>
+            ) : (
+              <form onSubmit={saveCommissionProfile} className="space-y-4">
+                <label htmlFor="profile-commission-level" className="block text-xs font-semibold text-[#344054]">
+                  Assign level
+                  <select id="profile-commission-level" value={profileCommissionLevel} onChange={(event) => setProfileCommissionLevel(event.target.value as CommissionLevel)} required className="salon-input mt-1.5 w-full px-3 text-sm">
+                    {COMMISSION_LEVELS.map((level) => <option key={level.value} value={level.value}>{level.label}</option>)}
+                  </select>
+                  <span className="mt-1 block font-normal text-[#667085]">Commission is calculated from the selected level’s rate for each service. Products do not earn commission.</span>
+                </label>
+                <div className="flex justify-end gap-3 pt-2">
+                  <button type="button" onClick={() => setCommissionEmployee(null)} className="h-11 rounded-lg border border-[#E1E7F0] px-4 text-sm font-semibold text-[#14213D]">Cancel</button>
+                  <button type="submit" disabled={savingProfile} className="h-11 rounded-lg bg-[#6D28D9] px-5 text-sm font-semibold text-white disabled:opacity-60">
+                    {savingProfile ? 'Saving level…' : 'Save commission level'}
+                  </button>
+                </div>
+              </form>
+            )}
           </section>
         </div>
       )}

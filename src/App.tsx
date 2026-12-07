@@ -7,6 +7,7 @@ import type {
   BusinessSettings,
   CartLine,
   CatalogItem,
+  CommissionLevel,
   PaymentMethod,
   InventoryReportType,
   Ticket,
@@ -556,7 +557,7 @@ export default function App() {
     name: string;
     description: string;
     price_ksh: number;
-    commission_rate?: number;
+    commission_rates?: Record<CommissionLevel, number>;
     duration_min: number;
     stock_qty: number;
   }) => {
@@ -565,16 +566,10 @@ export default function App() {
     showToast('Catalog updated');
   };
 
-  const handleUpdateServiceCommission = async (id: string, commission_rate: number) => {
-    await salonApi.updateCatalogItem(id, { commission_rate });
-    await refreshData(businessDate);
-    showToast('Service commission rate updated');
-  };
-
-  const handleUpdateCatalogItem = async (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rate: number; duration_min: number }) => {
+  const handleUpdateCatalogItem = async (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rates?: Record<CommissionLevel, number>; duration_min: number }) => {
     await salonApi.updateCatalogItem(id, payload);
     await refreshData(businessDate);
-    showToast('Service updated');
+    showToast('Catalog item updated');
   };
 
   const handleDeleteCatalogItem = async (id: string) => {
@@ -1001,7 +996,6 @@ export default function App() {
               initialTab="service"
               catalog={data.catalog}
               onCreateItem={handleCreateCatalogItem}
-              onUpdateCommissionRate={handleUpdateServiceCommission}
               onUpdateItem={handleUpdateCatalogItem}
               onDeleteItem={handleDeleteCatalogItem}
               onAdjustStock={handleAdjustStock}
@@ -1014,7 +1008,6 @@ export default function App() {
                 initialTab="product"
                 catalog={data.catalog}
                 onCreateItem={handleCreateCatalogItem}
-                onUpdateCommissionRate={handleUpdateServiceCommission}
                 onUpdateItem={handleUpdateCatalogItem}
                 onDeleteItem={handleDeleteCatalogItem}
                 onAdjustStock={handleAdjustStock}

@@ -8,6 +8,7 @@ import type {
   BusinessSettings,
   CatalogItem,
   Client,
+  CommissionLevel,
   CommissionEmployeeSummary,
   CommissionPayout,
   DailyAnalytics,
@@ -124,8 +125,19 @@ export const salonApi = {
     return apiRequest('/api/employees');
   },
 
-  createEmployee(payload: { name: string; username: string; email: string; phone: string; job_title: string; password: string; avatar_url?: string }): Promise<{ employee: StaffUser }> {
+  createEmployee(payload: { name: string; username: string; email: string; phone: string; job_title: string; password: string; avatar_url?: string; commission_level: CommissionLevel }): Promise<{ employee: StaffUser }> {
     return apiRequest('/api/employees', { method: 'POST', body: JSON.stringify(payload) });
+  },
+
+  employeeCommissionLevel(id: string): Promise<{ employee_id: string; commission_level: CommissionLevel }> {
+    return apiRequest(`/api/employees/${encodeURIComponent(id)}/commissions`);
+  },
+
+  updateEmployeeCommissionLevel(id: string, commissionLevel: CommissionLevel): Promise<{ updated: boolean; employee_id: string; commission_level: CommissionLevel }> {
+    return apiRequest(`/api/employees/${encodeURIComponent(id)}/commissions`, {
+      method: 'PATCH',
+      body: JSON.stringify({ commission_level: commissionLevel }),
+    });
   },
 
   listAdminAccounts(): Promise<{ admins: StaffUser[] }> {
@@ -380,6 +392,7 @@ export const salonApi = {
     description?: string;
     price_ksh: number;
     commission_rate?: number;
+    commission_rates?: Record<CommissionLevel, number>;
     duration_min?: number;
     stock_qty?: number;
     sku?: string;
@@ -401,6 +414,7 @@ export const salonApi = {
       stock_qty: number;
       stock_delta: number;
       commission_rate: number;
+      commission_rates: Record<CommissionLevel, number>;
     }>
   ): Promise<{ item: CatalogItem }> {
     return apiRequest(`/api/catalog/${encodeURIComponent(id)}`, {

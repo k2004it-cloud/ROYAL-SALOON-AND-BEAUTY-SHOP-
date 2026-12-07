@@ -34,7 +34,7 @@ export function WorkspaceHomeView({ user, date, appointments, stylists, catalog,
   const metrics = [
     { label: 'My Appointments', value: appointmentCount + ' Today', detail: completedCount + ' completed', Icon: CalendarDays, color: 'from-[#0874F9] to-[#0757D8]' },
     { label: 'Clients Served', value: (dashboard?.clients_served_week ?? 0) + ' This Week', detail: 'Completed visits', Icon: UsersRound, color: 'from-[#7651E8] to-[#5636C9]' },
-    { label: 'Sales Today', value: formatKsh(dashboard?.today_sales_ksh ?? 0), detail: 'My recorded sales', Icon: CircleDollarSign, color: 'from-[#0BB981] to-[#008B62]' },
+    { label: 'Sales Today', value: formatKsh(dashboard?.today_sales_ksh ?? 0), detail: 'Includes ' + formatKsh(dashboard?.today_tips_ksh ?? 0) + ' in tips', Icon: CircleDollarSign, color: 'from-[#0BB981] to-[#008B62]' },
     { label: 'My Performance', value: performance + '%', detail: completedCount + ' of ' + appointmentCount + ' completed', Icon: Star, color: 'from-[#FFAB08] to-[#F47B0A]' },
     { label: 'Pending Tasks', value: String(dashboard?.pending_tasks_count ?? 0), detail: (dashboard?.overdue_tasks_count ?? 0) + ' overdue', Icon: ClipboardCheck, color: 'from-[#0DAFC2] to-[#087D9A]' },
   ];

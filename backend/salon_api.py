@@ -44,6 +44,7 @@ DEMO_MODE = (
     and os.environ.get("NODE_ENV", "").lower() != "production"
 )
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]{3,30}$")
+COMMISSION_LEVELS = ("amateur", "advanced", "pro")
 
 DB_LOCK = threading.Lock()
 EVENT_REVISION = 0
@@ -156,6 +157,71 @@ def _nairobi_now() -> datetime.datetime:
     return datetime.datetime.now(NAIROBI_TIME_ZONE)
 
 
+def _validate_commission_level(level: object) -> str:
+    if not isinstance(level, str) or level not in COMMISSION_LEVELS:
+        raise ValueError("Choose Amateur, Advanced, or Pro for the employee's commission level.")
+    return level
+
+
+def _validate_service_commission_rates(raw_rates: object, fallback_rate: object) -> dict[str, float]:
+    if raw_rates is None:
+        if isinstance(fallback_rate, bool) or not isinstance(fallback_rate, (int, float)) or not 0 <= fallback_rate <= 100:
+            raise ValueError("Service commission rates must be between 0 and 100%.")
+        return {level: float(fallback_rate) / 100 for level in COMMISSION_LEVELS}
+    if not isinstance(raw_rates, dict) or set(raw_rates) != set(COMMISSION_LEVELS):
+        raise ValueError("Set a commission percentage for Amateur, Advanced, and Pro.")
+    rates: dict[str, float] = {}
+    for level, rate in raw_rates.items():
+        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 100:
+            raise ValueError("Service commission rates must be between 0 and 100%.")
+        rates[level] = float(rate) / 100
+    return rates
+
+
+def _save_service_commission_rates(
+    conn: sqlite3.Connection | PostgresConnection,
+    catalog_item_id: str,
+    rates: dict[str, float],
+    updated_at: str,
+    updated_by: str,
+) -> None:
+    for level, rate in rates.items():
+        conn.execute(
+            """
+            INSERT INTO service_commission_rates
+                (catalog_item_id, commission_level, commission_rate, updated_at, updated_by)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(catalog_item_id, commission_level) DO UPDATE SET
+                commission_rate = excluded.commission_rate,
+                updated_at = excluded.updated_at,
+                updated_by = excluded.updated_by
+            """,
+            (catalog_item_id, level, rate, updated_at, updated_by),
+        )
+
+
+def _catalog_item_payload(conn: sqlite3.Connection | PostgresConnection, row) -> dict:
+    item = dict(row)
+    if item["kind"] != "service":
+        item["commission_rate"] = 0
+        item["commission_rates"] = {}
+        return item
+    stored_rates = {
+        rate["commission_level"]: float(rate["commission_rate"])
+        for rate in conn.execute(
+            "SELECT commission_level, commission_rate FROM service_commission_rates WHERE catalog_item_id = ?",
+            (item["id"],),
+        ).fetchall()
+    }
+    rates = {
+        level: stored_rates.get(level, float(item["commission_rate"]))
+        for level in COMMISSION_LEVELS
+    }
+    item["commission_rate"] = rates["amateur"]
+    item["commission_rates"] = {level: round(rate * 100, 2) for level, rate in rates.items()}
+    return item
+
+
 def _auto_clock_out_open_shifts(conn: sqlite3.Connection | PostgresConnection, now: datetime.datetime | None = None) -> int:
     current_time = now or _nairobi_now()
     if current_time.tzinfo is None:
@@ -235,7 +301,7 @@ def init_db() -> None:
                     "catalog_items", "clients", "appointments", "tickets", "ticket_items",
                     "commission_payouts", "commission_payout_items", "attendance_records",
                     "staff_tasks", "inventory_reports", "salon_expenses",
-                    "training_settings",
+                    "training_settings", "service_commission_rates",
                 }
                 existing_tables = {
                     row["table_name"]
@@ -260,6 +326,21 @@ def init_db() -> None:
                 conn.execute(
                     "ALTER TABLE business_settings ADD COLUMN IF NOT EXISTS attendance_qr_token TEXT NOT NULL DEFAULT ''"
                 )
+                conn.execute(
+                    "ALTER TABLE stylists ADD COLUMN IF NOT EXISTS commission_level TEXT NOT NULL DEFAULT 'amateur'"
+                )
+                for level in COMMISSION_LEVELS:
+                    conn.execute(
+                        """
+                        INSERT INTO service_commission_rates
+                            (catalog_item_id, commission_level, commission_rate, updated_at, updated_by)
+                        SELECT id, ?, commission_rate, ?, ''
+                        FROM catalog_items
+                        WHERE kind = 'service'
+                        ON CONFLICT (catalog_item_id, commission_level) DO NOTHING
+                        """,
+                        (level, datetime.datetime.now().isoformat(timespec="seconds")),
+                    )
 
                 conn.execute(
                     """
@@ -397,6 +478,7 @@ def init_db() -> None:
                 specialty TEXT NOT NULL,
                 avatar_url TEXT NOT NULL,
                 commission_rate REAL NOT NULL DEFAULT 0.35,
+                commission_level TEXT NOT NULL DEFAULT 'amateur',
                 active INTEGER NOT NULL DEFAULT 1
             );
 
@@ -412,6 +494,16 @@ def init_db() -> None:
                 stock_qty INTEGER NOT NULL DEFAULT 0,
                 sku TEXT NOT NULL DEFAULT '',
                 active INTEGER NOT NULL DEFAULT 1
+            );
+
+            CREATE TABLE IF NOT EXISTS service_commission_rates (
+                catalog_item_id TEXT NOT NULL,
+                commission_level TEXT NOT NULL CHECK(commission_level IN ('amateur', 'advanced', 'pro')),
+                commission_rate REAL NOT NULL CHECK(commission_rate >= 0 AND commission_rate <= 1),
+                updated_at TEXT NOT NULL,
+                updated_by TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (catalog_item_id, commission_level),
+                FOREIGN KEY (catalog_item_id) REFERENCES catalog_items(id) ON DELETE CASCADE
             );
 
             CREATE TABLE IF NOT EXISTS clients (
@@ -574,6 +666,9 @@ def init_db() -> None:
         catalog_columns = {row["name"] for row in cur.execute("PRAGMA table_info(catalog_items)")}
         if "commission_rate" not in catalog_columns:
             cur.execute("ALTER TABLE catalog_items ADD COLUMN commission_rate REAL NOT NULL DEFAULT 0.35")
+        stylist_columns = {row["name"] for row in cur.execute("PRAGMA table_info(stylists)")}
+        if "commission_level" not in stylist_columns:
+            cur.execute("ALTER TABLE stylists ADD COLUMN commission_level TEXT NOT NULL DEFAULT 'amateur'")
         client_columns = {row["name"] for row in cur.execute("PRAGMA table_info(clients)")}
         if "loyalty_points" not in client_columns:
             cur.execute("ALTER TABLE clients ADD COLUMN loyalty_points INTEGER NOT NULL DEFAULT 0")
@@ -608,6 +703,17 @@ def init_db() -> None:
             "INSERT OR IGNORE INTO training_settings (id, day_of_week, updated_at, updated_by) VALUES (1, NULL, ?, '')",
             (datetime.datetime.now().isoformat(timespec="seconds"),),
         )
+        for level in COMMISSION_LEVELS:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO service_commission_rates
+                    (catalog_item_id, commission_level, commission_rate, updated_at, updated_by)
+                SELECT id, ?, commission_rate, ?, ''
+                FROM catalog_items
+                WHERE kind = 'service'
+                """,
+                (level, datetime.datetime.now().isoformat(timespec="seconds")),
+            )
 
         user_columns = {row["name"] for row in cur.execute("PRAGMA table_info(users)")}
         if "username" not in user_columns:
@@ -1219,16 +1325,17 @@ def compute_analytics(conn: sqlite3.Connection, date_str: str) -> dict:
         by_method[m] = by_method.get(m, 0) + r["total_ksh"]
 
     # Commission leaderboard across paid tickets for the date
-    stylist_rows = conn.execute("SELECT id, name, role, avatar_url, commission_rate FROM stylists WHERE active = 1").fetchall()
+    stylist_rows = conn.execute("SELECT id, name, role, avatar_url, commission_level FROM stylists WHERE active = 1").fetchall()
     stylist_stats = {
         s["id"]: {
             "stylist_id": s["id"],
             "name": s["name"],
             "role": s["role"],
             "avatar_url": s["avatar_url"],
-            "commission_rate": s["commission_rate"],
+            "commission_level": s["commission_level"],
             "revenue_ksh": 0,
             "commission_ksh": 0,
+            "tips_ksh": 0,
             "services_count": 0,
         }
         for s in stylist_rows
@@ -1236,7 +1343,7 @@ def compute_analytics(conn: sqlite3.Connection, date_str: str) -> dict:
 
     item_rows = conn.execute(
         """
-        SELECT ti.stylist_id, ti.line_total_ksh, ti.commission_ksh, ti.quantity
+        SELECT ti.stylist_id, ti.kind, ti.line_total_ksh, ti.commission_ksh, ti.quantity
         FROM ticket_items ti
         JOIN tickets t ON ti.ticket_id = t.id
         WHERE t.business_date = ? AND t.status = 'Paid'
@@ -1251,7 +1358,10 @@ def compute_analytics(conn: sqlite3.Connection, date_str: str) -> dict:
         if sid in stylist_stats:
             stylist_stats[sid]["revenue_ksh"] += int(ir["line_total_ksh"])
             stylist_stats[sid]["commission_ksh"] += int(ir["commission_ksh"])
-            stylist_stats[sid]["services_count"] += int(ir["quantity"])
+            if ir["kind"] == "tip":
+                stylist_stats[sid]["tips_ksh"] += int(ir["line_total_ksh"])
+            elif ir["kind"] == "service":
+                stylist_stats[sid]["services_count"] += int(ir["quantity"])
 
     leaderboard = sorted(stylist_stats.values(), key=lambda x: x["revenue_ksh"], reverse=True)
 
@@ -1272,6 +1382,7 @@ def compute_analytics(conn: sqlite3.Connection, date_str: str) -> dict:
         "total_tickets": all_today_tickets,
         "avg_ticket_ksh": avg_ticket,
         "total_commissions_ksh": total_commissions,
+        "total_tips_ksh": sum(int(row["line_total_ksh"]) for row in item_rows if row["kind"] == "tip"),
         "payment_breakdown": by_method,
         "stylist_leaderboard": leaderboard,
         "appointment_counts": status_counts,
@@ -1308,7 +1419,7 @@ def compute_analytics_range(conn: sqlite3.Connection, start_date: str, end_date:
         payment_breakdown[ticket["payment_method"]] += int(ticket["total_ksh"])
 
     stylist_rows = conn.execute(
-        "SELECT id, name, role, avatar_url, commission_rate FROM stylists"
+        "SELECT id, name, role, avatar_url, commission_level FROM stylists"
     ).fetchall()
     stylist_stats = {
         row["id"]: {
@@ -1316,16 +1427,17 @@ def compute_analytics_range(conn: sqlite3.Connection, start_date: str, end_date:
             "name": row["name"],
             "role": row["role"],
             "avatar_url": row["avatar_url"],
-            "commission_rate": row["commission_rate"],
+            "commission_level": row["commission_level"],
             "revenue_ksh": 0,
             "commission_ksh": 0,
+            "tips_ksh": 0,
             "services_count": 0,
         }
         for row in stylist_rows
     }
     item_rows = conn.execute(
         """
-        SELECT ti.stylist_id, ti.line_total_ksh, ti.commission_ksh, ti.quantity
+        SELECT ti.stylist_id, ti.kind, ti.line_total_ksh, ti.commission_ksh, ti.quantity
         FROM ticket_items ti
         JOIN tickets t ON ti.ticket_id = t.id
         WHERE t.business_date BETWEEN ? AND ? AND t.status = 'Paid'
@@ -1341,7 +1453,10 @@ def compute_analytics_range(conn: sqlite3.Connection, start_date: str, end_date:
             stats = stylist_stats[stylist_id]
             stats["revenue_ksh"] += int(item["line_total_ksh"])
             stats["commission_ksh"] += commission
-            stats["services_count"] += int(item["quantity"])
+            if item["kind"] == "tip":
+                stats["tips_ksh"] += int(item["line_total_ksh"])
+            elif item["kind"] == "service":
+                stats["services_count"] += int(item["quantity"])
 
     appointment_rows = conn.execute(
         "SELECT status, COUNT(*) AS count FROM appointments WHERE date BETWEEN ? AND ? GROUP BY status",
@@ -1361,6 +1476,7 @@ def compute_analytics_range(conn: sqlite3.Connection, start_date: str, end_date:
         "total_tickets": all_tickets,
         "avg_ticket_ksh": round(gross_revenue / settled_count) if settled_count else 0,
         "total_commissions_ksh": total_commissions,
+        "total_tips_ksh": sum(int(row["line_total_ksh"]) for row in item_rows if row["kind"] == "tip"),
         "payment_breakdown": payment_breakdown,
         "stylist_leaderboard": sorted(stylist_stats.values(), key=lambda row: row["revenue_ksh"], reverse=True),
         "appointment_counts": {row["status"]: row["count"] for row in appointment_rows},
@@ -1406,7 +1522,8 @@ def compute_employee_dashboard(conn: sqlite3.Connection, business_date: str, sty
     today_sales = conn.execute(
         """
         SELECT COALESCE(SUM(ti.line_total_ksh), 0) AS sales,
-               COALESCE(SUM(ti.commission_ksh), 0) AS commission
+               COALESCE(SUM(ti.commission_ksh), 0) AS commission,
+               COALESCE(SUM(CASE WHEN ti.kind = 'tip' THEN ti.line_total_ksh ELSE 0 END), 0) AS tips
         FROM ticket_items ti
         JOIN tickets t ON t.id = ti.ticket_id
         WHERE ti.stylist_id = ? AND t.business_date = ? AND t.status = 'Paid'
@@ -1418,7 +1535,8 @@ def compute_employee_dashboard(conn: sqlite3.Connection, business_date: str, sty
         SELECT t.business_date AS date,
                COALESCE(SUM(ti.line_total_ksh), 0) AS revenue_ksh,
                COUNT(DISTINCT t.id) AS ticket_count,
-               COALESCE(SUM(ti.commission_ksh), 0) AS commission_ksh
+               COALESCE(SUM(ti.commission_ksh), 0) AS commission_ksh,
+               COALESCE(SUM(CASE WHEN ti.kind = 'tip' THEN ti.line_total_ksh ELSE 0 END), 0) AS tips_ksh
         FROM ticket_items ti
         JOIN tickets t ON t.id = ti.ticket_id
         WHERE ti.stylist_id = ? AND t.business_date BETWEEN ? AND ? AND t.status = 'Paid'
@@ -1432,6 +1550,7 @@ def compute_employee_dashboard(conn: sqlite3.Connection, business_date: str, sty
             "date": (week_start + datetime.timedelta(days=offset)).isoformat(),
             "revenue_ksh": int(sales_by_date.get((week_start + datetime.timedelta(days=offset)).isoformat(), {}).get("revenue_ksh", 0)),
             "ticket_count": int(sales_by_date.get((week_start + datetime.timedelta(days=offset)).isoformat(), {}).get("ticket_count", 0)),
+            "tips_ksh": int(sales_by_date.get((week_start + datetime.timedelta(days=offset)).isoformat(), {}).get("tips_ksh", 0)),
         }
         for offset in range(7)
     ]
@@ -1470,9 +1589,11 @@ def compute_employee_dashboard(conn: sqlite3.Connection, business_date: str, sty
 
     return {
         "today_sales_ksh": int(today_sales["sales"] or 0),
+        "today_tips_ksh": int(today_sales["tips"] or 0),
         "clients_served_week": int(clients_served or 0),
         "weekly_sales_ksh": sum(int(row["revenue_ksh"] or 0) for row in week_sales),
         "weekly_commission_ksh": sum(int(row["commission_ksh"] or 0) for row in week_sales),
+        "weekly_tips_ksh": sum(int(row["tips_ksh"] or 0) for row in week_sales),
         "performance_percent": round((int(appointment_stats["completed"] or 0) / int(appointment_stats["eligible"] or 1)) * 100) if appointment_stats["eligible"] else 0,
         "pending_tasks_count": int(task_counts["pending"] or 0),
         "overdue_tasks_count": int(task_counts["overdue"] or 0),
@@ -1487,6 +1608,7 @@ def compute_employee_earnings(conn: sqlite3.Connection, stylist_id: str, start_d
         SELECT t.business_date AS date,
                COALESCE(SUM(ti.line_total_ksh), 0) AS revenue_ksh,
                COALESCE(SUM(ti.commission_ksh), 0) AS commission_ksh,
+               COALESCE(SUM(CASE WHEN ti.kind = 'tip' THEN ti.line_total_ksh ELSE 0 END), 0) AS tips_ksh,
                COUNT(DISTINCT t.id) AS ticket_count
         FROM ticket_items ti
         JOIN tickets t ON t.id = ti.ticket_id
@@ -1509,6 +1631,7 @@ def compute_employee_earnings(conn: sqlite3.Connection, stylist_id: str, start_d
             "date": key,
             "revenue_ksh": int(row.get("revenue_ksh", 0)),
             "commission_ksh": int(row.get("commission_ksh", 0)),
+            "tips_ksh": int(row.get("tips_ksh", 0)),
             "ticket_count": int(row.get("ticket_count", 0)),
         })
         current += datetime.timedelta(days=1)
@@ -1519,6 +1642,7 @@ def compute_employee_earnings(conn: sqlite3.Connection, stylist_id: str, start_d
                t.client_name, t.payment_method, t.transaction_reference,
                COALESCE(SUM(ti.line_total_ksh), 0) AS attributed_sales_ksh,
                COALESCE(SUM(ti.commission_ksh), 0) AS commission_ksh,
+               COALESCE(SUM(CASE WHEN ti.kind = 'tip' THEN ti.line_total_ksh ELSE 0 END), 0) AS tips_ksh,
                COALESCE(SUM(CASE WHEN ti.kind = 'service' THEN ti.quantity ELSE 0 END), 0) AS service_quantity,
                COALESCE((
                    SELECT SUM(payout_item.amount_ksh)
@@ -1583,6 +1707,8 @@ def compute_employee_earnings(conn: sqlite3.Connection, stylist_id: str, start_d
         "end_date": end_date,
         "total_sales_ksh": sum(row["revenue_ksh"] for row in daily),
         "total_commission_ksh": sum(row["commission_ksh"] for row in daily),
+        "total_tips_ksh": sum(row["tips_ksh"] for row in daily),
+        "total_earnings_ksh": sum(row["commission_ksh"] + row["tips_ksh"] for row in daily),
         "commission_paid_ksh": int(commission_paid_ksh),
         "commission_balance_ksh": sum(row["commission_ksh"] for row in daily) - int(commission_paid_ksh),
         "ticket_count": sum(row["ticket_count"] for row in daily),
@@ -2044,6 +2170,29 @@ class SalonHandler(BaseHTTPRequestHandler):
                     self._send_json(200, {"employees": employees, "payouts": [dict(row) for row in payouts]})
                     return
 
+                if path.startswith("/api/employees/") and path.endswith("/commissions"):
+                    if user["role"] != "admin":
+                        self._send_json(403, {"error": "Administrator access is required."})
+                        return
+                    employee_id = path.split("/")[-2]
+                    employee = conn.execute(
+                        """
+                        SELECT u.id, s.commission_level
+                        FROM users u
+                        JOIN stylists s ON s.id = u.stylist_id
+                        WHERE u.id = ? AND u.role = 'employee' AND u.archived = 0
+                        """,
+                        (employee_id,),
+                    ).fetchone()
+                    if not employee:
+                        self._send_json(404, {"error": "Employee account not found."})
+                        return
+                    self._send_json(
+                        200,
+                        {"employee_id": employee_id, "commission_level": employee["commission_level"]},
+                    )
+                    return
+
                 if path in {"/api/attendance", "/api/employee/attendance"}:
                     employee_view = path == "/api/employee/attendance"
                     if employee_view and user["role"] != "employee":
@@ -2150,7 +2299,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                     if path.endswith("/export"):
                         output = io.StringIO(newline="")
                         writer = csv.writer(output)
-                        writer.writerow(["Date", "Ticket", "Client", "Payment method", "Attributed sales (KSh)", "Commission earned (KSh)", "Commission paid (KSh)", "Commission balance (KSh)", "Items"])
+                        writer.writerow(["Date", "Ticket", "Client", "Payment method", "Attributed sales (KSh)", "Commission earned (KSh)", "Tips received (KSh)", "Total earnings (KSh)", "Commission paid (KSh)", "Commission balance (KSh)", "Items"])
                         for ticket in report["tickets"]:
                             writer.writerow([
                                 ticket["business_date"],
@@ -2159,6 +2308,8 @@ class SalonHandler(BaseHTTPRequestHandler):
                                 ticket["payment_method"],
                                 ticket["attributed_sales_ksh"],
                                 ticket["commission_ksh"],
+                                ticket["tips_ksh"],
+                                ticket["commission_ksh"] + ticket["tips_ksh"],
                                 ticket["commission_paid_ksh"],
                                 ticket["commission_ksh"] - ticket["commission_paid_ksh"],
                                 ticket["quantity"],
@@ -2185,9 +2336,30 @@ class SalonHandler(BaseHTTPRequestHandler):
 
                 if path == "/api/employees":
                     employees = conn.execute(
-                        "SELECT id, name, username, email, phone, job_title, stylist_id, avatar_url, role, active, password_change_required, created_at FROM users WHERE role = 'employee' AND archived = 0 ORDER BY name"
+                        """
+                        SELECT u.id, u.name, u.username, u.email, u.phone, u.job_title,
+                               u.stylist_id, u.avatar_url, u.role, u.active,
+                               u.password_change_required, u.created_at,
+                               COALESCE(s.commission_level, 'amateur') AS commission_level
+                        FROM users u
+                        LEFT JOIN stylists s ON s.id = u.stylist_id
+                        WHERE u.role = 'employee' AND u.archived = 0
+                        ORDER BY u.name
+                        """
                     ).fetchall()
-                    self._send_json(200, {"employees": [_public_user(row) | {"created_at": row["created_at"]} for row in employees]})
+                    self._send_json(
+                        200,
+                        {
+                            "employees": [
+                                _public_user(row)
+                                | {
+                                    "created_at": row["created_at"],
+                                    "commission_level": row["commission_level"],
+                                }
+                                for row in employees
+                            ]
+                        },
+                    )
                     return
 
                 if path == "/api/superadmin/admins":
@@ -2215,7 +2387,7 @@ class SalonHandler(BaseHTTPRequestHandler):
 
                 if path == "/api/bootstrap":
                     stylists = [dict(r) for r in conn.execute("SELECT * FROM stylists WHERE active = 1 ORDER BY name").fetchall()]
-                    catalog = [dict(r) for r in conn.execute("SELECT * FROM catalog_items WHERE active = 1 ORDER BY kind, category, name").fetchall()]
+                    catalog = [_catalog_item_payload(conn, r) for r in conn.execute("SELECT * FROM catalog_items WHERE active = 1 ORDER BY kind, category, name").fetchall()]
                     clients = [dict(r) for r in conn.execute("SELECT * FROM clients ORDER BY name ASC").fetchall()]
                     if user["role"] == "employee":
                         for client in clients:
@@ -2245,6 +2417,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                             "total_tickets": 0,
                             "avg_ticket_ksh": 0,
                             "total_commissions_ksh": 0,
+                            "total_tips_ksh": 0,
                             "payment_breakdown": {"M-Pesa": 0, "Card": 0, "Cash": 0},
                             "stylist_leaderboard": [],
                             "low_stock_count": 0,
@@ -2289,7 +2462,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                     return
 
                 if path == "/api/catalog":
-                    catalog = [dict(r) for r in conn.execute("SELECT * FROM catalog_items WHERE active = 1 ORDER BY kind, category, name").fetchall()]
+                    catalog = [_catalog_item_payload(conn, r) for r in conn.execute("SELECT * FROM catalog_items WHERE active = 1 ORDER BY kind, category, name").fetchall()]
                     self._send_json(200, {"catalog": catalog})
                     return
 
@@ -3133,6 +3306,11 @@ class SalonHandler(BaseHTTPRequestHandler):
                     job_title = body.get("job_title", "")
                     password = body.get("password", "")
                     try:
+                        commission_level = _validate_commission_level(body.get("commission_level", "amateur"))
+                    except ValueError as error:
+                        self._send_json(400, {"error": str(error)})
+                        return
+                    try:
                         avatar_url = _validate_avatar_url(body.get("avatar_url", ""))
                     except ValueError as error:
                         self._send_json(400, {"error": str(error)})
@@ -3176,13 +3354,17 @@ class SalonHandler(BaseHTTPRequestHandler):
                         (employee_id, name, username, email, phone, job_title, password_salt, password_digest, pin_salt, pin_digest, stylist_id, avatar_url, now_iso),
                     )
                     conn.execute(
-                        "INSERT INTO stylists (id, name, role, specialty, avatar_url, commission_rate, active) VALUES (?, ?, ?, ?, ?, 0.35, 1)",
-                        (employee_id, name, job_title, job_title, avatar_url),
+                        """
+                        INSERT INTO stylists
+                            (id, name, role, specialty, avatar_url, commission_rate, commission_level, active)
+                        VALUES (?, ?, ?, ?, ?, 0.35, ?, 1)
+                        """,
+                        (employee_id, name, job_title, job_title, avatar_url, commission_level),
                     )
                     _record_audit_event(conn, user, "create", "employee", "Employee account created.", employee_id)
                     conn.commit()
                     employee = conn.execute("SELECT * FROM users WHERE id = ?", (employee_id,)).fetchone()
-                    self._send_json(201, {"employee": _public_user(employee) | {"created_at": employee["created_at"]}})
+                    self._send_json(201, {"employee": _public_user(employee) | {"created_at": employee["created_at"], "commission_level": commission_level}})
                     return
 
                 if path == "/api/superadmin/admins":
@@ -3382,12 +3564,23 @@ class SalonHandler(BaseHTTPRequestHandler):
                     category = body.get("category", "Hair & Styling").strip()
                     name = body.get("name", "").strip()
                     price_ksh = int(body.get("price_ksh", 0))
-                    commission_rate = body.get("commission_rate", 35)
                     if not name or price_ksh <= 0:
                         self._send_json(400, {"error": "Item name and a positive price in KSh are required."})
                         return
-                    if isinstance(commission_rate, bool) or not isinstance(commission_rate, (int, float)) or not 0 <= commission_rate <= 100:
-                        self._send_json(400, {"error": "Service commission must be between 0 and 100 percent."})
+                    service_rates = None
+                    commission_rate = 0.0
+                    if kind == "service":
+                        try:
+                            service_rates = _validate_service_commission_rates(
+                                body.get("commission_rates"),
+                                body.get("commission_rate", 35),
+                            )
+                        except ValueError as error:
+                            self._send_json(400, {"error": str(error)})
+                            return
+                        commission_rate = service_rates["amateur"]
+                    elif body.get("commission_rates"):
+                        self._send_json(400, {"error": "Products do not earn service commission."})
                         return
                     item_id = f"{'srv' if kind == 'service' else 'prd'}-{uuid.uuid4().hex[:8]}"
                     duration_min = int(body.get("duration_min", 60 if kind == "service" else 0))
@@ -3398,11 +3591,19 @@ class SalonHandler(BaseHTTPRequestHandler):
                         INSERT INTO catalog_items (id, kind, category, name, description, price_ksh, commission_rate, duration_min, stock_qty, sku)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                        (item_id, kind, category, name, body.get("description", "").strip(), price_ksh, float(commission_rate) / 100, duration_min, stock_qty, sku),
+                        (item_id, kind, category, name, body.get("description", "").strip(), price_ksh, commission_rate, duration_min, stock_qty, sku),
                     )
+                    if service_rates is not None:
+                        _save_service_commission_rates(
+                            conn,
+                            item_id,
+                            service_rates,
+                            datetime.datetime.now().isoformat(timespec="seconds"),
+                            user["id"],
+                        )
                     _record_audit_event(conn, user, "create", "catalog_item", "Service or product created.", item_id)
                     conn.commit()
-                    row = dict(conn.execute("SELECT * FROM catalog_items WHERE id = ?", (item_id,)).fetchone())
+                    row = _catalog_item_payload(conn, conn.execute("SELECT * FROM catalog_items WHERE id = ?", (item_id,)).fetchone())
                     self._send_json(201, {"item": row})
                     return
 
@@ -3447,7 +3648,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                     # Fetch stylists & catalog map
                     stylists_map = {
                         r["id"]: dict(r)
-                        for r in conn.execute("SELECT id, name, commission_rate FROM stylists").fetchall()
+                        for r in conn.execute("SELECT id, name, commission_rate, commission_level FROM stylists").fetchall()
                     }
 
                     prepared_items = []
@@ -3482,7 +3683,20 @@ class SalonHandler(BaseHTTPRequestHandler):
                         sid = user["stylist_id"] if user["role"] == "employee" else (req_item.get("stylist_id", "") or "")
                         s_info = stylists_map.get(sid)
                         s_name = s_info["name"] if s_info else ""
-                        rate = float(cat_row["commission_rate"]) if (s_info and cat_row["kind"] == "service") else (0.10 if s_info else 0.0)
+                        tier_rate = conn.execute(
+                            """
+                            SELECT commission_rate
+                            FROM service_commission_rates
+                            WHERE catalog_item_id = ? AND commission_level = ?
+                            """,
+                            (cat_id, s_info["commission_level"] if s_info else "amateur"),
+                        ).fetchone() if s_info and cat_row["kind"] == "service" else None
+                        rate = (
+                            float(tier_rate["commission_rate"])
+                            if tier_rate
+                            else float(cat_row["commission_rate"]) if s_info and cat_row["kind"] == "service"
+                            else 0.0
+                        )
                         commission_ksh = round(line_total * rate)
 
                         prepared_items.append(
@@ -3497,7 +3711,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                                 "unit_price_ksh": unit_price,
                                 "line_total_ksh": line_total,
                                 "commission_ksh": commission_ksh,
-                                "commission_rate": float(cat_row["commission_rate"]),
+                                "commission_rate": rate,
                             }
                         )
 
@@ -3919,6 +4133,37 @@ class SalonHandler(BaseHTTPRequestHandler):
                     self._send_json(200, {"admin": _public_user(updated) | {"created_at": updated["created_at"]}})
                     return
 
+                if path.startswith("/api/employees/") and path.endswith("/commissions"):
+                    if user["role"] != "admin":
+                        self._send_json(403, {"error": "Administrator access is required."})
+                        return
+                    employee_id = path.split("/")[-2]
+                    employee = conn.execute(
+                        """
+                        SELECT u.id, s.id AS stylist_id
+                        FROM users u
+                        JOIN stylists s ON s.id = u.stylist_id
+                        WHERE u.id = ? AND u.role = 'employee' AND u.archived = 0
+                        """,
+                        (employee_id,),
+                    ).fetchone()
+                    if not employee:
+                        self._send_json(404, {"error": "Employee account not found."})
+                        return
+                    try:
+                        commission_level = _validate_commission_level(body.get("commission_level"))
+                    except ValueError as error:
+                        self._send_json(400, {"error": str(error)})
+                        return
+                    conn.execute(
+                        "UPDATE stylists SET commission_level = ? WHERE id = ?",
+                        (commission_level, employee["stylist_id"]),
+                    )
+                    _record_audit_event(conn, user, "update", "employee_commission_level", f"Employee commission level set to {commission_level.title()}.", employee_id)
+                    conn.commit()
+                    self._send_json(200, {"updated": True, "employee_id": employee_id, "commission_level": commission_level})
+                    return
+
                 if path.startswith("/api/employees/"):
                     if user["role"] != "admin":
                         self._send_json(403, {"error": "Administrator access is required."})
@@ -4164,18 +4409,43 @@ class SalonHandler(BaseHTTPRequestHandler):
                         return
 
                     stock_delta = body.get("stock_delta")
-                    commission_rate = existing["commission_rate"]
-                    if "commission_rate" in body:
-                        if user["role"] != "admin" or existing["kind"] != "service":
-                            self._send_json(403, {"error": "Only an administrator can change a service commission rate."})
+                    commission_rate = 0.0 if existing["kind"] == "product" else float(existing["commission_rate"])
+                    service_rates = None
+                    if existing["kind"] == "product" and (
+                        "commission_rate" in body or "commission_rates" in body
+                    ):
+                        self._send_json(400, {"error": "Products do not earn service commission."})
+                        return
+                    if existing["kind"] == "service" and (
+                        "commission_rate" in body or "commission_rates" in body
+                    ):
+                        if user["role"] != "admin":
+                            self._send_json(403, {"error": "Only an administrator can change service commission rates."})
                             return
-                        requested_rate = body["commission_rate"]
-                        if isinstance(requested_rate, bool) or not isinstance(requested_rate, (int, float)) or not 0 <= requested_rate <= 100:
-                            self._send_json(400, {"error": "Service commission must be between 0 and 100 percent."})
+                        raw_rates = body.get("commission_rates")
+                        fallback_rate = body.get(
+                            "commission_rate",
+                            float(existing["commission_rate"]) * 100,
+                        )
+                        try:
+                            service_rates = _validate_service_commission_rates(raw_rates, fallback_rate)
+                        except ValueError as error:
+                            self._send_json(400, {"error": str(error)})
                             return
-                        commission_rate = float(requested_rate) / 100
-                    if user["role"] == "employee" and existing["kind"] != "product":
+                        commission_rate = service_rates["amateur"]
+                    if user["role"] == "employee" and (
+                        existing["kind"] != "product"
+                        or any(key not in {"stock_delta", "stock_qty"} for key in body)
+                    ):
                         self._send_json(403, {"error": "Employees can only adjust product stock."})
+                        return
+                    try:
+                        price_ksh = int(body.get("price_ksh", existing["price_ksh"]))
+                    except (TypeError, ValueError):
+                        self._send_json(400, {"error": "Item price must be a positive whole number of KSh."})
+                        return
+                    if price_ksh <= 0:
+                        self._send_json(400, {"error": "Item price must be a positive whole number of KSh."})
                         return
                     new_stock = int(existing["stock_qty"])
                     if stock_delta is not None:
@@ -4201,23 +4471,37 @@ class SalonHandler(BaseHTTPRequestHandler):
                             body.get("name", existing["name"]),
                             body.get("category", existing["category"]),
                             body.get("description", existing["description"]),
-                            int(body.get("price_ksh", existing["price_ksh"])),
+                            price_ksh,
                             commission_rate,
                             int(body.get("duration_min", existing["duration_min"])),
                             new_stock,
                             item_id,
                         ),
                     )
+                    if service_rates is not None:
+                        _save_service_commission_rates(
+                            conn,
+                            item_id,
+                            service_rates,
+                            datetime.datetime.now().isoformat(timespec="seconds"),
+                            user["id"],
+                        )
                     _record_audit_event(
                         conn,
                         user,
                         "adjust_stock" if "stock_delta" in body or "stock_qty" in body else "update",
                         "catalog_item",
-                        (f"Service commission set to {float(body['commission_rate']):g}%." if "commission_rate" in body else ("Inventory stock adjusted." if "stock_delta" in body or "stock_qty" in body else "Catalog item updated.")),
+                        (
+                            "Service commission rates by employee level updated."
+                            if service_rates is not None
+                            else "Inventory stock adjusted."
+                            if "stock_delta" in body or "stock_qty" in body
+                            else "Catalog item updated."
+                        ),
                         item_id,
                     )
                     conn.commit()
-                    row = dict(conn.execute("SELECT * FROM catalog_items WHERE id = ?", (item_id,)).fetchone())
+                    row = _catalog_item_payload(conn, conn.execute("SELECT * FROM catalog_items WHERE id = ?", (item_id,)).fetchone())
                     self._send_json(200, {"item": row})
                     return
 

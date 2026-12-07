@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Plus, Minus, X, AlertTriangle, Pencil, Trash2 } from 'lucide-react';
-import type { CatalogItem } from '../types';
+import type { CatalogItem, CommissionLevel } from '../types';
 import { formatKsh } from '../api/client';
 import { StatusBadge } from './StatusBadge';
 
@@ -13,12 +13,11 @@ interface CatalogViewProps {
     name: string;
     description: string;
     price_ksh: number;
-    commission_rate?: number;
+    commission_rates?: Record<CommissionLevel, number>;
     duration_min: number;
     stock_qty: number;
   }) => Promise<void>;
-  onUpdateCommissionRate: (id: string, commissionRate: number) => Promise<void>;
-  onUpdateItem: (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rate: number; duration_min: number }) => Promise<void>;
+  onUpdateItem: (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rates?: Record<CommissionLevel, number>; duration_min: number }) => Promise<void>;
   onDeleteItem: (id: string) => Promise<void>;
   onAdjustStock: (id: string, stockDelta: number) => Promise<void>;
 }
@@ -34,7 +33,6 @@ export function CatalogView({
   initialTab = 'service',
   catalog,
   onCreateItem,
-  onUpdateCommissionRate,
   onUpdateItem,
   onDeleteItem,
   onAdjustStock,
@@ -50,9 +48,11 @@ export function CatalogView({
   const [description, setDescription] = useState('');
   const [priceKsh, setPriceKsh] = useState('3500');
   const [durationMin, setDurationMin] = useState('60');
-  const [commissionRate, setCommissionRate] = useState('35');
-  const [commissionDrafts, setCommissionDrafts] = useState<Record<string, string>>({});
-  const [savingCommissionFor, setSavingCommissionFor] = useState('');
+  const [commissionRates, setCommissionRates] = useState<Record<CommissionLevel, string>>({
+    amateur: '',
+    advanced: '',
+    pro: '',
+  });
   const [commissionError, setCommissionError] = useState('');
   const [stockQty, setStockQty] = useState('12');
   const [restockQuantities, setRestockQuantities] = useState<Record<string, string>>({});
@@ -79,7 +79,7 @@ export function CatalogView({
     setDescription('');
     setPriceKsh('3500');
     setDurationMin('60');
-    setCommissionRate('35');
+    setCommissionRates({ amateur: '', advanced: '', pro: '' });
     setStockQty('12');
     setFormError('');
     setModalOpen(true);
@@ -87,13 +87,18 @@ export function CatalogView({
 
   const openEditModal = (item: CatalogItem) => {
     setEditingItem(item);
-    setKind('service');
+    setKind(item.kind);
     setCategory(item.category);
     setName(item.name);
     setDescription(item.description);
     setPriceKsh(String(item.price_ksh));
     setDurationMin(String(item.duration_min));
-    setCommissionRate(String(Number((item.commission_rate * 100).toFixed(2))));
+    const defaultRate = Number((item.commission_rate * 100).toFixed(2));
+    setCommissionRates({
+      amateur: String(item.commission_rates?.amateur ?? defaultRate),
+      advanced: String(item.commission_rates?.advanced ?? defaultRate),
+      pro: String(item.commission_rates?.pro ?? defaultRate),
+    });
     setFormError('');
     setModalOpen(true);
   };
@@ -101,12 +106,25 @@ export function CatalogView({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
+    const serviceRates = {
+      amateur: Number(commissionRates.amateur),
+      advanced: Number(commissionRates.advanced),
+      pro: Number(commissionRates.pro),
+    };
+    if (kind === 'service' && (
+      Object.values(commissionRates).some((rate) => !rate.trim())
+      || Object.values(serviceRates).some((rate) => !Number.isFinite(rate) || rate < 0 || rate > 100)
+    )) {
+      setFormError('Set a commission percentage from 0 to 100% for every level.');
+      return;
+    }
     setSaving(true);
     try {
       if (editingItem) {
         await onUpdateItem(editingItem.id, {
           category, name, description, price_ksh: Number(priceKsh),
-          commission_rate: Number(commissionRate), duration_min: Number(durationMin),
+          ...(kind === 'service' ? { commission_rates: serviceRates } : {}),
+          duration_min: Number(durationMin),
         });
       } else await onCreateItem({
         kind,
@@ -114,7 +132,7 @@ export function CatalogView({
         name,
         description,
         price_ksh: Number(priceKsh),
-        commission_rate: kind === 'service' ? Number(commissionRate) : undefined,
+        commission_rates: kind === 'service' ? serviceRates : undefined,
         duration_min: kind === 'service' ? Number(durationMin) : 0,
         stock_qty: kind === 'product' ? Number(stockQty) : 0,
       });
@@ -137,24 +155,6 @@ export function CatalogView({
       setCommissionError(error instanceof Error ? error.message : 'Unable to delete this service.');
     } finally {
       setDeletingItem('');
-    }
-  };
-
-  const saveCommissionRate = async (item: CatalogItem) => {
-    const rate = Number(commissionDrafts[item.id] ?? item.commission_rate * 100);
-    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
-      setCommissionError('Service commission must be between 0 and 100%.');
-      return;
-    }
-    setCommissionError('');
-    setSavingCommissionFor(item.id);
-    try {
-      await onUpdateCommissionRate(item.id, rate);
-      setCommissionDrafts((current) => ({ ...current, [item.id]: String(rate) }));
-    } catch (error) {
-      setCommissionError(error instanceof Error ? error.message : 'Unable to update service commission.');
-    } finally {
-      setSavingCommissionFor('');
     }
   };
 
@@ -267,9 +267,9 @@ export function CatalogView({
                   {tab === 'service' ? 'Duration' : 'On Hand'}
                 </th>
                 <th className="py-3.5 px-5 text-right">Unit Price</th>
-                {tab === 'service' && <th className="py-3.5 px-5 text-right">Commission</th>}
+                {tab === 'service' && <th className="py-3.5 px-5 text-right">Commission by level</th>}
                 {tab === 'product' && <th className="py-3.5 px-5 text-right">Adjust Stock</th>}
-                {tab === 'service' && <th className="py-3.5 px-5 text-right">Manage</th>}
+                <th className="py-3.5 px-5 text-right">Manage</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E1E7F0] text-sm">
@@ -301,10 +301,10 @@ export function CatalogView({
                       {formatKsh(item.price_ksh)}
                     </td>
                     {tab === 'service' && <td className="py-3 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center justify-end gap-2">
-                        <input aria-label={`Commission rate for ${item.name}`} type="number" min="0" max="100" step="0.1" value={commissionDrafts[item.id] ?? String(Number((item.commission_rate * 100).toFixed(2)))} onChange={(event) => setCommissionDrafts((current) => ({ ...current, [item.id]: event.target.value }))} className="salon-input h-9 w-24 px-2 text-right text-xs" />
-                        <span className="text-xs text-[#64748B]">%</span>
-                        <button type="button" onClick={() => void saveCommissionRate(item)} disabled={savingCommissionFor === item.id} className="h-9 rounded-lg border border-[#DDE6F1] px-3 text-[10px] font-bold text-[#0B5ED7] disabled:opacity-50">{savingCommissionFor === item.id ? 'Saving…' : 'Save'}</button>
+                      <div className="space-y-1 text-[10px] text-[#475467]">
+                        {(['amateur', 'advanced', 'pro'] as CommissionLevel[]).map((level) => (
+                          <p key={level} className="capitalize">{level}: <strong>{item.commission_rates?.[level] ?? Number((item.commission_rate * 100).toFixed(2))}%</strong></p>
+                        ))}
                       </div>
                     </td>}
                     {tab === 'product' && (
@@ -340,6 +340,9 @@ export function CatalogView({
                         </div>
                       </td>
                     )}
+                    {tab === 'product' && <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                      <button type="button" onClick={() => openEditModal(item)} className="h-9 px-3 rounded-lg border border-[#DDE6F1] text-xs font-semibold text-[#0B5ED7] inline-flex items-center gap-1.5"><Pencil className="h-3.5 w-3.5" /> Edit</button>
+                    </td>}
                     {tab === 'service' && <td className="py-3 px-5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
                         <button type="button" onClick={() => openEditModal(item)} className="h-9 px-3 rounded-lg border border-[#DDE6F1] text-xs font-semibold text-[#0B5ED7] inline-flex items-center gap-1.5"><Pencil className="h-3.5 w-3.5" /> Edit</button>
@@ -360,7 +363,7 @@ export function CatalogView({
           <div className="salon-sheet rounded-2xl w-full max-w-lg p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-[#E1E7F0] pb-4">
               <h2 className="font-serif-editorial text-2xl font-semibold text-[#14213D]">
-                {editingItem ? 'Edit Salon Service' : kind === 'service' ? 'Add Salon Service' : 'Add Retail Product'}
+                {editingItem ? kind === 'service' ? 'Edit Salon Service' : 'Edit Retail Product' : kind === 'service' ? 'Add Salon Service' : 'Add Retail Product'}
               </h2>
               <button
                 type="button"
@@ -436,11 +439,16 @@ export function CatalogView({
                 </div>
               )}
 
-              {kind === 'service' && <div>
-                <label className="block text-xs font-semibold text-[#344054] mb-1.5">Employee commission (%)</label>
-                <input type="number" min="0" max="100" step="0.1" value={commissionRate} onChange={(event) => setCommissionRate(event.target.value)} required className="salon-input w-full px-3 text-sm text-[#14213D]" />
-                <p className="mt-1 text-[10px] text-[#64748B]">Commission is calculated automatically for the employee assigned to each paid service.</p>
-              </div>}
+              {kind === 'service' && <fieldset className="space-y-3 rounded-xl border border-[#E1E7F0] p-4">
+                <legend className="px-1 text-xs font-semibold text-[#344054]">Commission rates by employee level</legend>
+                {(['amateur', 'advanced', 'pro'] as CommissionLevel[]).map((level) => (
+                  <label key={level} className="block text-xs font-semibold capitalize text-[#344054]">
+                    {level} commission (%)
+                    <input type="number" min="0" max="100" step="0.01" value={commissionRates[level]} onChange={(event) => setCommissionRates((current) => ({ ...current, [level]: event.target.value }))} required className="salon-input mt-1 w-full px-3 text-sm text-[#14213D]" />
+                  </label>
+                ))}
+                <p className="text-[10px] text-[#64748B]">The employee’s assigned level selects the commission rate for this service. Products do not earn commission.</p>
+              </fieldset>}
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -475,7 +483,7 @@ export function CatalogView({
                       className="salon-input w-full px-3 text-sm text-[#14213D] tabular-ksh"
                     />
                   </div>
-                ) : (
+                ) : !editingItem ? (
                   <div>
                     <label className="block text-xs font-semibold text-[#344054] mb-1.5">
                       Initial Stock
@@ -489,7 +497,7 @@ export function CatalogView({
                       className="salon-input w-full px-3 text-sm text-[#14213D] tabular-ksh"
                     />
                   </div>
-                )}
+                ) : <div />}
               </div>
 
               <div>

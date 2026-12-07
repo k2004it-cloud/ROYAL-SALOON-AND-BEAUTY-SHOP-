@@ -130,6 +130,9 @@ export function LedgerView({
           <p className="tabular-ksh text-2xl font-bold text-[#6D28D9] mt-2">
             {reportLoading ? '…' : formatKsh(analytics?.total_commissions_ksh ?? 0)}
           </p>
+          <p className="mt-1 text-xs font-semibold text-[#667085]">
+            Tips: {reportLoading ? '…' : formatKsh(analytics?.total_tips_ksh ?? 0)}
+          </p>
         </div>
       </div>
 
@@ -180,7 +183,7 @@ export function LedgerView({
                       {row.name}
                     </p>
                     <p className="text-xs text-[#667085] tabular-ksh">
-                      {row.services_count} items · {Math.round(row.commission_rate * 100)}% service rate
+                      {row.services_count} services · <span className="capitalize">{row.commission_level}</span> level
                     </p>
                   </div>
                 </div>
@@ -190,6 +193,9 @@ export function LedgerView({
                   </p>
                   <p className="tabular-ksh text-xs font-semibold text-[#6D28D9]">
                     Comm: {formatKsh(row.commission_ksh)}
+                  </p>
+                  <p className="tabular-ksh text-xs font-semibold text-[#047857]">
+                    Tips: {formatKsh(row.tips_ksh)}
                   </p>
                 </div>
               </div>

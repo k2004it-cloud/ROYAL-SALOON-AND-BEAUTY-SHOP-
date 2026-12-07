@@ -576,6 +576,176 @@ class AdminFeaturesApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("automatically", response["error"])
 
+    def test_tiered_service_commissions_exclude_products_and_credit_assigned_tips(self) -> None:
+        status, bootstrap = self.request(self.admin_opener, "GET", "/api/bootstrap")
+        self.assertEqual(status, 200)
+        service = next(item for item in bootstrap["catalog"] if item["kind"] == "service")
+        product = next(item for item in bootstrap["catalog"] if item["kind"] == "product" and item["stock_qty"] >= 2)
+        initial_rates = {"amateur": 12, "advanced": 20, "pro": 35}
+        status, response = self.request(
+            self.admin_opener,
+            "PATCH",
+            f"/api/catalog/{service['id']}",
+            {"commission_rates": initial_rates},
+        )
+        self.assertEqual(status, 200, response)
+        self.assertEqual(response["item"]["commission_rates"], initial_rates)
+
+        status, response = self.request(
+            self.admin_opener,
+            "POST",
+            "/api/employees",
+            {
+                "name": "Commission Stylist",
+                "username": "commissionstylist",
+                "email": "commissionstylist@example.test",
+                "job_title": "Stylist",
+                "password": "Employee!Password123",
+                "commission_level": "advanced",
+            },
+        )
+        self.assertEqual(status, 201, response)
+        employee = response["employee"]
+        status, profile = self.request(self.admin_opener, "GET", f"/api/employees/{employee['id']}/commissions")
+        self.assertEqual(status, 200)
+        self.assertEqual(profile["commission_level"], "advanced")
+        status, employees = self.request(self.admin_opener, "GET", "/api/employees")
+        self.assertEqual(status, 200)
+        listed_employee = next(item for item in employees["employees"] if item["id"] == employee["id"])
+        self.assertEqual(listed_employee["commission_level"], "advanced")
+
+        employee_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/login",
+            {"username": "commissionstylist", "password": "Employee!Password123", "role": "employee"},
+        )
+        self.assertEqual(status, 200)
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/change-password",
+            {"new_password": "Commission!NewPassword123"},
+        )
+        self.assertEqual(status, 200)
+
+        def checkout(items: list[dict], tip_ksh: int) -> dict:
+            total = sum(item["price_ksh"] for item in items) + tip_ksh
+            status, result = self.request(
+                employee_opener,
+                "POST",
+                "/api/tickets/checkout",
+                {
+                    "client_id": "",
+                    "client_name": "Commission Test Walk-in",
+                    "payment_method": "Cash",
+                    "tendered_ksh": total,
+                    "tip_ksh": tip_ksh,
+                    "tip_stylist_id": employee["stylist_id"],
+                    "items": [{"catalog_item_id": item["id"], "quantity": 1} for item in items],
+                },
+            )
+            self.assertEqual(status, 201, result)
+            return result["ticket"]
+
+        original_ticket = checkout([service, product], 500)
+        original_items = {item["kind"]: item for item in original_ticket["items"]}
+        self.assertEqual(original_items["service"]["commission_ksh"], round(service["price_ksh"] * 0.20))
+        self.assertEqual(original_items["product"]["commission_ksh"], 0)
+        self.assertEqual(original_items["tip"]["line_total_ksh"], 500)
+        self.assertEqual(original_items["tip"]["commission_ksh"], 0)
+        self.assertEqual(original_items["tip"]["stylist_id"], employee["stylist_id"])
+
+        status, response = self.request(
+            self.admin_opener,
+            "PATCH",
+            f"/api/employees/{employee['id']}/commissions",
+            {"commission_level": "pro"},
+        )
+        self.assertEqual(status, 200, response)
+        self.assertEqual(response["commission_level"], "pro")
+
+        updated_service = dict(service, price_ksh=service["price_ksh"] + 100)
+        updated_product = dict(product, price_ksh=product["price_ksh"] + 50)
+        updated_rates = {"amateur": 12, "advanced": 30, "pro": 40}
+        status, _ = self.request(
+            self.admin_opener,
+            "PATCH",
+            f"/api/catalog/{service['id']}",
+            {"commission_rates": updated_rates},
+        )
+        self.assertEqual(status, 200)
+        for item in (updated_service, updated_product):
+            status, response = self.request(
+                self.admin_opener,
+                "PATCH",
+                f"/api/catalog/{item['id']}",
+                {"price_ksh": item["price_ksh"]},
+            )
+            self.assertEqual(status, 200, response)
+
+        status, _ = self.request(
+            self.admin_opener,
+            "PATCH",
+            f"/api/catalog/{product['id']}",
+            {"commission_rates": {"amateur": 10, "advanced": 10, "pro": 10}},
+        )
+        self.assertEqual(status, 400)
+
+        updated_ticket = checkout([updated_service, updated_product], 250)
+        updated_items = {item["catalog_item_id"]: item for item in updated_ticket["items"]}
+        self.assertEqual(updated_items[service["id"]]["unit_price_ksh"], updated_service["price_ksh"])
+        self.assertEqual(updated_items[product["id"]]["unit_price_ksh"], updated_product["price_ksh"])
+        self.assertEqual(updated_items[service["id"]]["commission_ksh"], round(updated_service["price_ksh"] * 0.40))
+        self.assertEqual(updated_items[product["id"]]["commission_ksh"], 0)
+
+        conn = salon_api.get_conn()
+        try:
+            stored_originals = {
+                row["catalog_item_id"]: dict(row)
+                for row in conn.execute(
+                    "SELECT catalog_item_id, unit_price_ksh, commission_ksh FROM ticket_items WHERE ticket_id = ? AND kind != 'tip'",
+                    (original_ticket["id"],),
+                ).fetchall()
+            }
+        finally:
+            conn.close()
+        for item in original_items.values():
+            if item["kind"] == "tip":
+                continue
+            catalog_id = item["catalog_item_id"]
+            self.assertEqual(stored_originals[catalog_id]["unit_price_ksh"], item["unit_price_ksh"])
+            self.assertEqual(stored_originals[catalog_id]["commission_ksh"], item["commission_ksh"])
+
+        report_date = original_ticket["business_date"]
+        status, earnings = self.request(
+            employee_opener,
+            "GET",
+            f"/api/employee/earnings?start={report_date}&end={report_date}",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(earnings["total_tips_ksh"], 750)
+        self.assertEqual(earnings["total_earnings_ksh"], earnings["total_commission_ksh"] + 750)
+        self.assertEqual(sum(ticket["tips_ksh"] for ticket in earnings["tickets"]), 750)
+        status, employee_bootstrap = self.request(employee_opener, "GET", "/api/bootstrap")
+        self.assertEqual(status, 200)
+        self.assertEqual(employee_bootstrap["employee_dashboard"]["today_tips_ksh"], 750)
+        self.assertEqual(employee_bootstrap["analytics"]["total_tips_ksh"], 0)
+        status, ledger = self.request(
+            self.admin_opener,
+            "GET",
+            f"/api/ledger/report?start={report_date}&end={report_date}",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(ledger["analytics"]["total_tips_ksh"], 750)
+        stylist_row = next(
+            row for row in ledger["analytics"]["stylist_leaderboard"]
+            if row["stylist_id"] == employee["stylist_id"]
+        )
+        self.assertEqual(stylist_row["commission_level"], "pro")
+        self.assertEqual(stylist_row["tips_ksh"], 750)
+
     def test_admin_can_archive_employee_without_deleting_history(self) -> None:
         status, response = self.request(
             self.admin_opener,
