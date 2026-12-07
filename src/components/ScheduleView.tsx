@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -20,9 +20,10 @@ import type {
   Client,
   Stylist,
 } from '../types';
-import { formatKsh, offsetIsoDate, todayIsoDate } from '../api/client';
+import { formatKsh, offsetIsoDate } from '../api/client';
 import { StylistAvatar } from './StylistAvatar';
 import { StatusBadge } from './StatusBadge';
+import { formatNairobiTime, nairobiGreeting, nairobiMinutesInDay, todayInNairobi, useNairobiClock } from '../hooks/useNairobiClock';
 
 interface ScheduleViewProps {
   date: string;
@@ -120,7 +121,7 @@ export function ScheduleView({
   const [scheduleExpanded, setScheduleExpanded] = useState(false);
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
-  const [now, setNow] = useState(() => new Date());
+  const now = useNairobiClock(30000);
   const [quickActionError, setQuickActionError] = useState('');
 
   // Booking modal state
@@ -142,11 +143,6 @@ export function ScheduleView({
   const [editStylist, setEditStylist] = useState<string>('');
   const startMinutes = toMinutes(openingTime);
   const timeSlots = useMemo(() => buildTimeSlots(openingTime, closingTime), [openingTime, closingTime]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const visibleStylists = useMemo(() => {
     if (employeeStylistId) return stylists.filter((stylist) => stylist.id === employeeStylistId);
@@ -206,8 +202,8 @@ export function ScheduleView({
   };
 
   const getAppointmentTiming = (apt: Appointment) => {
-    if (date !== todayIsoDate()) return '';
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    if (date !== todayInNairobi(now)) return '';
+    const currentMinutes = nairobiMinutesInDay(now);
     const startMinutes = toMinutes(apt.start_time);
     const endMinutes = startMinutes + apt.duration_min;
     if (apt.status === 'Completed' || apt.status === 'Cancelled' || apt.status === 'No-Show') {
@@ -218,8 +214,8 @@ export function ScheduleView({
     return '';
   };
 
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
-  const showCurrentTime = date === todayIsoDate() &&
+  const currentMinutes = nairobiMinutesInDay(now);
+  const showCurrentTime = date === todayInNairobi(now) &&
     currentMinutes >= startMinutes &&
     currentMinutes <= toMinutes(closingTime);
 
@@ -237,7 +233,7 @@ export function ScheduleView({
     }
   };
 
-  const today = todayIsoDate();
+  const today = todayInNairobi(now);
   const activeAppointments = appointments.filter((apt) => apt.status !== 'Cancelled');
   const completedCount = appointments.filter((apt) => apt.status === 'Completed').length;
   const inServiceCount = appointments.filter((apt) => apt.status === 'In-Service').length;
@@ -271,7 +267,7 @@ export function ScheduleView({
               Royal Saloon & Beauty Hub
             </div>
             <h2 className="font-serif-editorial text-2xl font-semibold sm:text-3xl">
-              {date === today ? 'Good morning, salon team' : 'Salon day at a glance'}
+              {date === today ? `${nairobiGreeting(now)}, salon team` : 'Salon day at a glance'}
             </h2>
             <p className="mt-2 max-w-xl text-sm text-[#E6F0FF]">
               {activeAppointments.length} appointments, {inServiceCount} in service, and {completedCount} completed today.
@@ -794,14 +790,14 @@ export function ScheduleView({
               })}
               {showCurrentTime && (
                 <div
-                  aria-label={`Current time ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                  aria-label={`Current time ${formatNairobiTime(now)}`}
                   className="pointer-events-none absolute left-[80px] right-0 z-30 border-t-2 border-[#E11D48]"
                   style={{
                     top: `${((currentMinutes - startMinutes) / 30) * SLOT_HEIGHT_PX}px`,
                   }}
                 >
                   <span className="-translate-y-1/2 absolute left-1 rounded bg-[#E11D48] px-1.5 py-0.5 text-[10px] font-bold text-white tabular-ksh">
-                    {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {formatNairobiTime(now)}
                   </span>
                 </div>
               )}

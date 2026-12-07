@@ -61,7 +61,7 @@ export interface BusinessSettings {
 export interface AuditLogEntry {
   id: string;
   actor_name: string;
-  actor_role: StaffRole;
+  actor_role: StaffRole | 'system';
   action: string;
   entity_type: string;
   entity_id: string;

@@ -26,6 +26,7 @@ import type {
 } from '../types';
 import { formatKsh, salonApi } from '../api/client';
 import { StylistAvatar } from './StylistAvatar';
+import { nairobiGreeting, useNairobiClock } from '../hooks/useNairobiClock';
 
 interface AdminDashboardViewProps {
   userName: string;
@@ -414,6 +415,7 @@ function SystemHealth({ lowStockCount, onSupport, onBackups }: {
 }
 
 export function AdminDashboardView({ userName, date, data, onNavigate }: AdminDashboardViewProps) {
+  const now = useNairobiClock(60000);
   const [employees, setEmployees] = useState<StaffUser[]>([]);
   const [employeesLoading, setEmployeesLoading] = useState(true);
   const [employeesError, setEmployeesError] = useState('');
@@ -472,7 +474,7 @@ export function AdminDashboardView({ userName, date, data, onNavigate }: AdminDa
         </div>
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="font-sans text-xl font-extrabold tracking-tight sm:text-2xl">Welcome back, {userName}!</h1>
+            <h1 className="font-sans text-xl font-extrabold tracking-tight sm:text-2xl">{nairobiGreeting(now)}, {userName}!</h1>
             <p className="mt-1 text-xs text-[#E6F0FF]">Here is an overview of your salon system today.</p>
           </div>
           <div className="flex items-center gap-2 text-xs font-semibold text-white/90">

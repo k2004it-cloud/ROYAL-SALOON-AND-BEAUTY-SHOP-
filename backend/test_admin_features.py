@@ -1,5 +1,6 @@
 import datetime
 import json
+import os
 import sqlite3
 import tempfile
 import threading
@@ -7,6 +8,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.cookiejar import CookieJar
+from unittest.mock import patch
 
 from backend import salon_api
 
@@ -65,12 +67,14 @@ class AdminFeaturesApiTests(unittest.TestCase):
         salon_api.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
-    def request(self, opener, method: str, path: str, payload: dict | None = None) -> tuple[int, dict]:
+    def request(self, opener, method: str, path: str, payload: dict | None = None, headers: dict | None = None) -> tuple[int, dict]:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        request_headers = {"Content-Type": "application/json"}
+        request_headers.update(headers or {})
         request = urllib.request.Request(
             self.base_url + path,
             data=data,
-            headers={"Content-Type": "application/json"},
+            headers=request_headers,
             method=method,
         )
         try:
@@ -81,6 +85,114 @@ class AdminFeaturesApiTests(unittest.TestCase):
             body = json.loads(error.read().decode("utf-8"))
             error.close()
             return status, body
+
+    def test_auto_clock_out_closes_at_2200_and_recovers_stale_shifts(self) -> None:
+        conn = salon_api.get_conn()
+        try:
+            user = conn.execute("SELECT id FROM users WHERE username = ?", ("salonadmin",)).fetchone()
+            self.assertIsNotNone(user)
+            work_date = datetime.date(2025, 5, 12)
+            clock_in = datetime.datetime(2025, 5, 12, 8, 15, tzinfo=salon_api.NAIROBI_TIME_ZONE)
+            conn.execute(
+                "INSERT INTO attendance_records (id, user_id, work_date, clock_in, clock_out, created_at) VALUES (?, ?, ?, ?, '', ?)",
+                ("test-today", user["id"], work_date.isoformat(), clock_in.isoformat(), clock_in.isoformat()),
+            )
+            conn.execute(
+                "INSERT INTO attendance_records (id, user_id, work_date, clock_in, clock_out, created_at) VALUES (?, ?, ?, ?, '', ?)",
+                ("test-stale", user["id"], (work_date - datetime.timedelta(days=1)).isoformat(), (clock_in - datetime.timedelta(days=1)).isoformat(), clock_in.isoformat()),
+            )
+
+            before_cutoff = datetime.datetime(2025, 5, 12, 21, 59, tzinfo=salon_api.NAIROBI_TIME_ZONE)
+            self.assertEqual(salon_api._auto_clock_out_open_shifts(conn, before_cutoff), 1)
+            today_record = conn.execute("SELECT clock_out FROM attendance_records WHERE id = ?", ("test-today",)).fetchone()
+            self.assertEqual(today_record["clock_out"], "")
+            stale_record = conn.execute("SELECT clock_out FROM attendance_records WHERE id = ?", ("test-stale",)).fetchone()
+            self.assertEqual(stale_record["clock_out"], "2025-05-11T22:00:00+03:00")
+
+            at_cutoff = datetime.datetime(2025, 5, 12, 22, 0, tzinfo=salon_api.NAIROBI_TIME_ZONE)
+            self.assertEqual(salon_api._auto_clock_out_open_shifts(conn, at_cutoff), 1)
+            today_record = conn.execute("SELECT clock_out FROM attendance_records WHERE id = ?", ("test-today",)).fetchone()
+            self.assertEqual(today_record["clock_out"], "2025-05-12T22:00:00+03:00")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_auto_clock_out_cron_requires_configured_secret(self) -> None:
+        with patch.dict(os.environ, {"CRON_SECRET": "test-cron-secret"}):
+            status, _ = self.request(self.admin_opener, "GET", "/api/attendance/auto-clock-out")
+            self.assertEqual(status, 401)
+            status, response = self.request(
+                self.admin_opener,
+                "GET",
+                "/api/attendance/auto-clock-out",
+                headers={"Authorization": "Bearer test-cron-secret"},
+            )
+            self.assertEqual(status, 200)
+            self.assertIn("closed_count", response)
+
+    def test_employee_cannot_clock_in_after_2200_kenya_time(self) -> None:
+        status, _ = self.request(
+            self.admin_opener,
+            "POST",
+            "/api/employees",
+            {
+                "name": "Night Shift Staff",
+                "username": "nightstaff",
+                "email": "nightstaff@example.test",
+                "phone": "",
+                "job_title": "Stylist",
+                "password": "Employee!Password123",
+            },
+        )
+        self.assertEqual(status, 201)
+        employee_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/login",
+            {"username": "nightstaff", "password": "Employee!Password123", "role": "employee"},
+        )
+        self.assertEqual(status, 200)
+        status, _ = self.request(
+            employee_opener,
+            "POST",
+            "/api/auth/change-password",
+            {"new_password": "Employee!NewPassword456"},
+        )
+        self.assertEqual(status, 200)
+
+        frozen_now = datetime.datetime(2025, 5, 12, 22, 0, tzinfo=salon_api.NAIROBI_TIME_ZONE)
+        conn = salon_api.get_conn()
+        try:
+            user = conn.execute("SELECT id FROM users WHERE username = ?", ("nightstaff",)).fetchone()
+            clock_in = datetime.datetime(2025, 5, 12, 8, 15, tzinfo=salon_api.NAIROBI_TIME_ZONE)
+            conn.execute(
+                "INSERT INTO attendance_records (id, user_id, work_date, clock_in, clock_out, created_at) VALUES (?, ?, ?, ?, '', ?)",
+                ("night-shift-record", user["id"], "2025-05-12", clock_in.isoformat(), clock_in.isoformat()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        with patch.object(salon_api, "_nairobi_now", return_value=frozen_now):
+            status, response = self.request(
+                employee_opener,
+                "POST",
+                "/api/employee/attendance/clock-out",
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(response["auto_closed"])
+        self.assertEqual(response["record"]["clock_out"], "2025-05-12T22:00:00+03:00")
+
+        with patch.object(salon_api, "_nairobi_now", return_value=frozen_now):
+            status, response = self.request(
+                employee_opener,
+                "POST",
+                "/api/employee/attendance/clock-in",
+                {"attendance_code": "unused-after-cutoff"},
+            )
+        self.assertEqual(status, 400)
+        self.assertIn("try again tomorrow", response["error"].lower())
 
     def test_settings_are_saved_and_recorded_without_sensitive_values(self) -> None:
         status, response = self.request(

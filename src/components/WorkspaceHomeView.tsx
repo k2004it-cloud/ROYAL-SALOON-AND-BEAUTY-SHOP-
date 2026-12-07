@@ -3,6 +3,7 @@ import type { Appointment, CatalogItem, EmployeeDashboard, StaffUser, Stylist, W
 import { formatKsh } from '../api/client';
 import { StatusBadge } from './StatusBadge';
 import { StylistAvatar } from './StylistAvatar';
+import { formatNairobiTime, nairobiGreeting, useNairobiClock } from '../hooks/useNairobiClock';
 
 interface WorkspaceHomeViewProps {
   user: StaffUser;
@@ -22,6 +23,7 @@ function readableDate(isoDate: string): string {
 }
 
 export function WorkspaceHomeView({ user, date, appointments, stylists, catalog, dashboard, onNavigate }: WorkspaceHomeViewProps) {
+  const now = useNairobiClock(60000);
   const stylist = stylists.find((item) => item.id === user.stylist_id);
   const appointmentCount = appointments.filter((item) => !['Cancelled', 'No-Show'].includes(item.status)).length;
   const completedCount = appointments.filter((item) => item.status === 'Completed').length;
@@ -72,12 +74,12 @@ export function WorkspaceHomeView({ user, date, appointments, stylists, catalog,
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-5">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#DCEBFF]">Employee workspace</p>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl xl:mt-1 xl:text-2xl">Welcome back, {user.name}!</h1>
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl xl:mt-1 xl:text-2xl">{nairobiGreeting(now)}, {user.name}!</h1>
             <p className="mt-2 text-sm text-[#E6F0FF]">Here’s what’s happening at the salon today.</p>
           </div>
           <div className="space-y-2 text-sm font-semibold text-white/95">
             <p className="flex items-center gap-2"><CalendarDays className="h-4 w-4" />{readableDate(date)}</p>
-            <p className="flex items-center gap-2"><Clock3 className="h-4 w-4" />{new Date().toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit' })}</p>
+            <p className="flex items-center gap-2"><Clock3 className="h-4 w-4" />{formatNairobiTime(now)} EAT</p>
           </div>
         </div>
       </section>

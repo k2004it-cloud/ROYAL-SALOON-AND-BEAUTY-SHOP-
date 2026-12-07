@@ -36,6 +36,8 @@ PORT = int(os.environ.get("PYTHON_API_PORT", "8001"))
 SESSION_COOKIE = "royal_salon_session"
 SESSION_TTL_SECONDS = 8 * 60 * 60
 PASSWORD_ITERATIONS = 240_000
+NAIROBI_TIME_ZONE = ZoneInfo("Africa/Nairobi")
+ATTENDANCE_CLOSE_TIME = datetime.time(22, 0)
 DEMO_MODE = (
     not DATABASE_URL
     and os.environ.get("SALON_DEMO_MODE", "").lower() == "true"
@@ -148,6 +150,53 @@ def get_conn() -> sqlite3.Connection | PostgresConnection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def _nairobi_now() -> datetime.datetime:
+    return datetime.datetime.now(NAIROBI_TIME_ZONE)
+
+
+def _auto_clock_out_open_shifts(conn: sqlite3.Connection | PostgresConnection, now: datetime.datetime | None = None) -> int:
+    current_time = now or _nairobi_now()
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=NAIROBI_TIME_ZONE)
+    else:
+        current_time = current_time.astimezone(NAIROBI_TIME_ZONE)
+
+    records = conn.execute(
+        "SELECT id, work_date, clock_in FROM attendance_records WHERE clock_out = '' OR clock_out IS NULL"
+    ).fetchall()
+    closed_count = 0
+    for record in records:
+        work_date = datetime.date.fromisoformat(record["work_date"])
+        if work_date > current_time.date():
+            continue
+        cutoff = datetime.datetime.combine(work_date, ATTENDANCE_CLOSE_TIME, NAIROBI_TIME_ZONE)
+        if work_date == current_time.date() and current_time < cutoff:
+            continue
+        clock_in = datetime.datetime.fromisoformat(record["clock_in"])
+        if clock_in.tzinfo is None:
+            clock_in = clock_in.replace(tzinfo=NAIROBI_TIME_ZONE)
+        else:
+            clock_in = clock_in.astimezone(NAIROBI_TIME_ZONE)
+        if clock_in > cutoff:
+            cutoff = clock_in
+
+        updated = conn.execute(
+            "UPDATE attendance_records SET clock_out = ? WHERE id = ? AND (clock_out = '' OR clock_out IS NULL)",
+            (cutoff.isoformat(timespec="seconds"), record["id"]),
+        )
+        if updated.rowcount:
+            _record_audit_event(
+                conn,
+                {"id": "", "name": "Attendance Scheduler", "role": "system"},
+                "auto_clock_out",
+                "attendance",
+                "Open shift automatically closed at 10:00 PM Kenya time.",
+                record["id"],
+            )
+            closed_count += 1
+    return closed_count
 
 
 def time_to_minutes(hhmm: str) -> int:
@@ -897,7 +946,7 @@ def _business_settings(conn: sqlite3.Connection) -> dict:
 
 def _record_audit_event(
     conn: sqlite3.Connection,
-    actor: sqlite3.Row,
+    actor: sqlite3.Row | dict[str, str],
     action: str,
     entity_type: str,
     summary: str,
@@ -1732,8 +1781,30 @@ class SalonHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
-        today = datetime.date.today().isoformat()
+        today = _nairobi_now().date().isoformat()
         date_str = qs.get("date", [today])[0]
+
+        if path == "/api/attendance/auto-clock-out":
+            cron_secret = os.environ.get("CRON_SECRET", "")
+            authorization = self.headers.get("Authorization", "")
+            if not cron_secret:
+                self._send_json(503, {"error": "CRON_SECRET is not configured."})
+                return
+            if not hmac.compare_digest(authorization, f"Bearer {cron_secret}"):
+                self._send_json(401, {"error": "Unauthorized cron request."})
+                return
+            with DB_LOCK:
+                conn = get_conn()
+                try:
+                    closed_count = _auto_clock_out_open_shifts(conn)
+                    conn.commit()
+                    self._send_json(200, {"closed_count": closed_count})
+                except Exception as exc:
+                    conn.rollback()
+                    self._send_json(500, {"error": str(exc)})
+                finally:
+                    conn.close()
+            return
 
         if path == "/api/health":
             self._send_json(200, {"status": "ok", "engine": f"python-{DATABASE_ENGINE}"})
@@ -1980,6 +2051,8 @@ class SalonHandler(BaseHTTPRequestHandler):
                     if not employee_view and user["role"] != "admin":
                         self._send_json(403, {"error": "Administrator access is required."})
                         return
+                    if _auto_clock_out_open_shifts(conn):
+                        conn.commit()
                     if employee_view:
                         end_date = qs.get("end", [today])[0]
                         try:
@@ -2719,7 +2792,9 @@ class SalonHandler(BaseHTTPRequestHandler):
                     if user["role"] != "employee":
                         self._send_json(403, {"error": "Employee attendance is available only to the signed-in employee."})
                         return
-                    now = datetime.datetime.now(ZoneInfo("Africa/Nairobi"))
+                    now = _nairobi_now()
+                    if _auto_clock_out_open_shifts(conn, now):
+                        conn.commit()
                     work_date = now.date().isoformat()
                     now_iso = now.isoformat(timespec="seconds")
                     existing = conn.execute(
@@ -2727,6 +2802,9 @@ class SalonHandler(BaseHTTPRequestHandler):
                         (user["id"], work_date),
                     ).fetchone()
                     if path.endswith("/clock-in"):
+                        if now.time().replace(tzinfo=None) >= ATTENDANCE_CLOSE_TIME:
+                            self._send_json(400, {"error": "Clock-in is closed after 10:00 PM Kenya time. Try again tomorrow."})
+                            return
                         scanned_code = body.get("attendance_code", "")
                         settings = conn.execute("SELECT attendance_qr_token FROM business_settings WHERE id = 1").fetchone()
                         expected_code = f"ROYAL-SALON-ATTENDANCE:{settings['attendance_qr_token']}" if settings and settings["attendance_qr_token"] else ""
@@ -2744,8 +2822,17 @@ class SalonHandler(BaseHTTPRequestHandler):
                         )
                         summary = "Employee clocked in."
                     else:
-                        if not existing or existing["clock_out"]:
+                        if not existing:
                             self._send_json(409, {"error": "Clock in before clocking out."})
+                            return
+                        if existing["clock_out"]:
+                            automatic_cutoff = datetime.datetime.combine(
+                                now.date(), ATTENDANCE_CLOSE_TIME, NAIROBI_TIME_ZONE
+                            ).isoformat(timespec="seconds")
+                            if existing["clock_out"] == automatic_cutoff:
+                                self._send_json(200, {"record": dict(existing), "auto_closed": True})
+                            else:
+                                self._send_json(409, {"error": "Attendance has already been completed for today."})
                             return
                         record_id = existing["id"]
                         conn.execute("UPDATE attendance_records SET clock_out = ? WHERE id = ?", (now_iso, record_id))
