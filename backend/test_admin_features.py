@@ -556,6 +556,17 @@ class AdminFeaturesApiTests(unittest.TestCase):
         self.assertEqual(award["services"][0]["name"], service["name"])
         self.assertEqual(award["services"][0]["stylist_name"], employee["name"])
 
+        business_date = service_ticket["business_date"]
+        status, response = self.request(
+            employee_opener,
+            "GET",
+            f"/api/employee/earnings?start={business_date}&end={business_date}",
+        )
+        self.assertEqual(status, 200)
+        walkin = next(ticket for ticket in response["tickets"] if ticket["id"] == service_ticket["id"])
+        self.assertEqual(walkin["appointment_id"], "")
+        self.assertEqual(walkin["service_quantity"], 1)
+
         status, response = self.request(
             employee_opener,
             "PATCH",

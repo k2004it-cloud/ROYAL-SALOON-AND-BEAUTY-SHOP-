@@ -1515,10 +1515,11 @@ def compute_employee_earnings(conn: sqlite3.Connection, stylist_id: str, start_d
 
     tickets = conn.execute(
         """
-        SELECT t.id, t.ticket_number, t.business_date, t.created_at,
+        SELECT t.id, t.ticket_number, t.business_date, t.created_at, t.appointment_id,
                t.client_name, t.payment_method, t.transaction_reference,
                COALESCE(SUM(ti.line_total_ksh), 0) AS attributed_sales_ksh,
                COALESCE(SUM(ti.commission_ksh), 0) AS commission_ksh,
+               COALESCE(SUM(CASE WHEN ti.kind = 'service' THEN ti.quantity ELSE 0 END), 0) AS service_quantity,
                COALESCE((
                    SELECT SUM(payout_item.amount_ksh)
                    FROM ticket_items earned_item

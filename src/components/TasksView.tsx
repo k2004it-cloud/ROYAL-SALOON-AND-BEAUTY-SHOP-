@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, ClipboardCheck, Clock3, Plus, RotateCcw } from 'lucide-react';
-import { isAdminRole, type StaffTask, type StaffTaskStatus, type StaffUser } from '../types';
-import { salonApi } from '../api/client';
+import { isAdminRole, type EmployeeEarningsReport, type StaffTask, type StaffTaskStatus, type StaffUser } from '../types';
+import { salonApi, todayIsoDate } from '../api/client';
 
 function taskStatusLabel(status: StaffTaskStatus): string {
   return status === 'in_progress' ? 'In progress' : status === 'completed' ? 'Completed' : 'Assigned';
@@ -10,6 +10,8 @@ function taskStatusLabel(status: StaffTaskStatus): string {
 export function TasksView({ user }: { user: StaffUser }) {
   const isAdmin = isAdminRole(user.role);
   const [tasks, setTasks] = useState<StaffTask[]>([]);
+  const [walkInTickets, setWalkInTickets] = useState<EmployeeEarningsReport['tickets']>([]);
+  const [walkInError, setWalkInError] = useState('');
   const [employees, setEmployees] = useState<StaffUser[]>([]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -23,15 +25,29 @@ export function TasksView({ user }: { user: StaffUser }) {
 
   const load = useCallback(async () => {
     try {
-      const [taskResult, staffResult] = await Promise.all([
+      const today = todayIsoDate();
+      const walkInRequest = isAdmin
+        ? Promise.resolve(null)
+        : salonApi.employeeEarnings(today, today).catch((cause: unknown) => {
+          setWalkInTickets([]);
+          setWalkInError(cause instanceof Error ? cause.message : 'Unable to load today’s walk-in services.');
+          return null;
+        });
+      const [taskResult, staffResult, earningsResult] = await Promise.all([
         salonApi.listTasks(),
         isAdmin ? salonApi.listEmployees() : Promise.resolve({ employees: [] as StaffUser[] }),
+        walkInRequest,
       ]);
       setTasks(taskResult.tasks);
       if (isAdmin) {
         const active = staffResult.employees.filter((employee) => employee.active);
         setEmployees(active);
         setAssignee((current) => active.some((employee) => employee.id === current) ? current : active[0]?.id || '');
+        setWalkInTickets([]);
+        setWalkInError('');
+      } else if (earningsResult) {
+        setWalkInTickets(earningsResult.tickets.filter((ticket) => !ticket.appointment_id && ticket.service_quantity > 0));
+        setWalkInError('');
       }
       setError('');
     } catch (cause) {
@@ -44,9 +60,11 @@ export function TasksView({ user }: { user: StaffUser }) {
   useEffect(() => {
     void load();
     const refresh = () => { if (document.visibilityState === 'visible') void load(); };
+    const timer = window.setInterval(refresh, 60000);
     window.addEventListener('focus', refresh);
     window.addEventListener('salon:workspace-updated', refresh);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('salon:workspace-updated', refresh);
     };
@@ -119,6 +137,11 @@ export function TasksView({ user }: { user: StaffUser }) {
           {isAdmin && task.status === 'completed' && <button type="button" onClick={() => void updateStatus(task, 'in_progress')} className="inline-flex items-center gap-1 rounded-lg border border-[#DDE6F1] px-3 py-2 text-xs font-bold text-[#475467]"><RotateCcw className="h-3.5 w-3.5" />Reopen</button>}
         </article>)}</div> : <p className="px-5 py-10 text-center text-sm text-[#64748B]">{isAdmin ? 'No tasks assigned yet.' : 'You have no assigned tasks.'}</p>}
       </section>
+      {!isAdmin && <section className="salon-card overflow-hidden rounded-2xl">
+        <div className="border-b border-[#E1E7F0] px-5 py-4"><h2 className="text-lg font-bold text-[#14213D]">Walk-in services handled today</h2><p className="mt-1 text-xs text-[#64748B]">Completed walk-in services are tracked here separately from assigned tasks.</p></div>
+        {walkInError && <p role="alert" className="m-4 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{walkInError}</p>}
+        {loading ? <p className="px-5 py-8 text-center text-sm text-[#64748B]">Loading walk-in activity…</p> : walkInTickets.length ? <div className="divide-y divide-[#E7ECF5]">{walkInTickets.map((ticket) => <article key={ticket.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"><div><p className="text-sm font-bold text-[#14213D]">{ticket.client_name || 'Walk-In Guest'}</p><p className="mt-1 text-xs text-[#64748B]">{ticket.ticket_number} · {ticket.service_quantity} {ticket.service_quantity === 1 ? 'service' : 'services'}</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">Completed</span></article>)}</div> : !walkInError ? <p className="px-5 py-8 text-center text-sm text-[#64748B]">No paid walk-in services recorded for you today.</p> : null}
+      </section>}
     </div>
   );
 }

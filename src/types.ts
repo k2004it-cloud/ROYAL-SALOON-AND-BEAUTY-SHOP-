@@ -182,12 +182,14 @@ export interface EmployeeEarningsReport {
     ticket_number: string;
     business_date: string;
     created_at: string;
+    appointment_id: string;
     client_name: string;
     payment_method: PaymentMethod;
     transaction_reference: string;
     attributed_sales_ksh: number;
     commission_ksh: number;
     commission_paid_ksh: number;
+    service_quantity: number;
     quantity: number;
   }>;
   items: Array<{
