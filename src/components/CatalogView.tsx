@@ -359,161 +359,167 @@ export function CatalogView({
 
       {/* Add Catalog Item Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#071426]/50 flex items-center justify-center p-4">
-          <div className="salon-sheet rounded-2xl w-full max-w-lg p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-[#E1E7F0] pb-4">
-              <h2 className="font-serif-editorial text-2xl font-semibold text-[#14213D]">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-[#071426]/50 p-3 sm:items-center sm:p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="catalog-modal-title"
+            className="salon-sheet my-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl sm:max-h-[calc(100dvh-2rem)]"
+          >
+            <div className="flex shrink-0 items-center justify-between border-b border-[#E1E7F0] px-4 py-3 sm:px-6 sm:py-4">
+              <h2 id="catalog-modal-title" className="font-serif-editorial text-xl font-semibold text-[#14213D] sm:text-2xl">
                 {editingItem ? kind === 'service' ? 'Edit Salon Service' : 'Edit Retail Product' : kind === 'service' ? 'Add Salon Service' : 'Add Retail Product'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
                 aria-label="Close modal"
-                className="h-10 w-10 rounded-lg flex items-center justify-center text-[#667085] hover:bg-[#F1F4F9]"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#667085] hover:bg-[#F1F4F9]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {formError && (
-              <p className="text-xs font-semibold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3">
-                {formError}
-              </p>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {!editingItem && <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setKind('service')}
-                  className={`h-11 rounded-lg text-xs font-semibold border ${
-                    kind === 'service'
-                      ? 'bg-[#EDE9FE] border-[#6D28D9] text-[#6D28D9]'
-                      : 'bg-white border-[#E1E7F0] text-[#14213D]'
-                  }`}
-                >
-                  Service
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setKind('product')}
-                  className={`h-11 rounded-lg text-xs font-semibold border ${
-                    kind === 'product'
-                      ? 'bg-[#EDE9FE] border-[#6D28D9] text-[#6D28D9]'
-                      : 'bg-white border-[#E1E7F0] text-[#14213D]'
-                  }`}
-                >
-                  Retail Product
-                </button>
-              </div>}
-
-              <div>
-                <label className="block text-xs font-semibold text-[#344054] mb-1.5">
-                  Item Name
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  className="salon-input w-full px-3 text-sm text-[#14213D]"
-                />
-              </div>
-
-              {kind === 'service' && (
-                <div>
-                  <label className="block text-xs font-semibold text-[#344054] mb-1.5">
-                    Service Category
-                  </label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="salon-input w-full px-3 text-sm text-[#14213D]"
+            <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+                {formError && (
+                  <p role="alert" className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs font-semibold text-[#B91C1C]">
+                    {formError}
+                  </p>
+                )}
+                {!editingItem && <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setKind('service')}
+                    className={`h-11 rounded-lg text-xs font-semibold border ${
+                      kind === 'service'
+                        ? 'bg-[#EDE9FE] border-[#6D28D9] text-[#6D28D9]'
+                        : 'bg-white border-[#E1E7F0] text-[#14213D]'
+                    }`}
                   >
-                    {SERVICE_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                    Service
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKind('product')}
+                    className={`h-11 rounded-lg text-xs font-semibold border ${
+                      kind === 'product'
+                        ? 'bg-[#EDE9FE] border-[#6D28D9] text-[#6D28D9]'
+                        : 'bg-white border-[#E1E7F0] text-[#14213D]'
+                    }`}
+                  >
+                    Retail Product
+                  </button>
+                </div>}
 
-              {kind === 'service' && <fieldset className="space-y-3 rounded-xl border border-[#E1E7F0] p-4">
-                <legend className="px-1 text-xs font-semibold text-[#344054]">Commission rates by employee level</legend>
-                {(['amateur', 'advanced', 'pro'] as CommissionLevel[]).map((level) => (
-                  <label key={level} className="block text-xs font-semibold capitalize text-[#344054]">
-                    {level} commission (%)
-                    <input type="number" min="0" max="100" step="0.01" value={commissionRates[level]} onChange={(event) => setCommissionRates((current) => ({ ...current, [level]: event.target.value }))} required className="salon-input mt-1 w-full px-3 text-sm text-[#14213D]" />
-                  </label>
-                ))}
-                <p className="text-[10px] text-[#64748B]">The employee’s assigned level selects the commission rate for this service. Products do not earn commission.</p>
-              </fieldset>}
-
-              <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#344054] mb-1.5">
-                    Price (KSh)
+                    Item Name
                   </label>
-                  <div className="flex items-center salon-input px-3">
-                    <span className="text-xs font-semibold text-[#667085] mr-2">KSh</span>
-                    <input
-                      type="number"
-                      min={1}
-                      value={priceKsh}
-                      onChange={(e) => setPriceKsh(e.target.value)}
-                      required
-                      className="w-full bg-transparent text-sm font-bold text-[#14213D] tabular-ksh focus:outline-none"
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                    className="salon-input w-full px-3 text-sm text-[#14213D]"
+                  />
                 </div>
 
-                {kind === 'service' ? (
+                {kind === 'service' && (
                   <div>
                     <label className="block text-xs font-semibold text-[#344054] mb-1.5">
-                      Duration (minutes)
+                      Service Category
                     </label>
-                    <input
-                      type="number"
-                      min={15}
-                      step={15}
-                      value={durationMin}
-                      onChange={(e) => setDurationMin(e.target.value)}
-                      required
-                      className="salon-input w-full px-3 text-sm text-[#14213D] tabular-ksh"
-                    />
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="salon-input w-full px-3 text-sm text-[#14213D]"
+                    >
+                      {SERVICE_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                ) : !editingItem ? (
+                )}
+
+                {kind === 'service' && <fieldset className="space-y-3 rounded-xl border border-[#E1E7F0] p-4">
+                  <legend className="px-1 text-xs font-semibold text-[#344054]">Commission rates by employee level</legend>
+                  {(['amateur', 'advanced', 'pro'] as CommissionLevel[]).map((level) => (
+                    <label key={level} className="block text-xs font-semibold capitalize text-[#344054]">
+                      {level} commission (%)
+                      <input type="number" min="0" max="100" step="0.01" value={commissionRates[level]} onChange={(event) => setCommissionRates((current) => ({ ...current, [level]: event.target.value }))} required className="salon-input mt-1 w-full px-3 text-sm text-[#14213D]" />
+                    </label>
+                  ))}
+                  <p className="text-[10px] text-[#64748B]">The employee’s assigned level selects the commission rate for this service. Products do not earn commission.</p>
+                </fieldset>}
+
+                <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-[#344054] mb-1.5">
-                      Initial Stock
+                      Price (KSh)
                     </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={stockQty}
-                      onChange={(e) => setStockQty(e.target.value)}
-                      required
-                      className="salon-input w-full px-3 text-sm text-[#14213D] tabular-ksh"
-                    />
+                    <div className="flex items-center salon-input px-3">
+                      <span className="text-xs font-semibold text-[#667085] mr-2">KSh</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={priceKsh}
+                        onChange={(e) => setPriceKsh(e.target.value)}
+                        required
+                        className="w-full bg-transparent text-sm font-bold text-[#14213D] tabular-ksh focus:outline-none"
+                      />
+                    </div>
                   </div>
-                ) : <div />}
+
+                  {kind === 'service' ? (
+                    <div>
+                      <label className="block text-xs font-semibold text-[#344054] mb-1.5">
+                        Duration (minutes)
+                      </label>
+                      <input
+                        type="number"
+                        min={15}
+                        step={15}
+                        value={durationMin}
+                        onChange={(e) => setDurationMin(e.target.value)}
+                        required
+                        className="salon-input w-full px-3 text-sm text-[#14213D] tabular-ksh"
+                      />
+                    </div>
+                  ) : !editingItem ? (
+                    <div>
+                      <label className="block text-xs font-semibold text-[#344054] mb-1.5">
+                        Initial Stock
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={stockQty}
+                        onChange={(e) => setStockQty(e.target.value)}
+                        required
+                        className="salon-input w-full px-3 text-sm text-[#14213D] tabular-ksh"
+                      />
+                    </div>
+                  ) : <div />}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#344054] mb-1.5">
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Short service protocol or bottle size"
+                    className="salon-input w-full px-3 text-sm text-[#14213D]"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#344054] mb-1.5">
-                  Description
-                </label>
-                <input
-                  type="text"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Short service protocol or bottle size"
-                  className="salon-input w-full px-3 text-sm text-[#14213D]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex shrink-0 justify-end gap-3 border-t border-[#E1E7F0] bg-inherit px-4 py-3 sm:px-6">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
@@ -530,7 +536,7 @@ export function CatalogView({
                 </button>
               </div>
             </form>
-          </div>
+          </section>
         </div>
       )}
     </div>
