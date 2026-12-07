@@ -211,6 +211,22 @@ class AdminFeaturesApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(response["settings"]["business_name"], "Royal Studio")
 
+        status, response = self.request(
+            self.admin_opener,
+            "PATCH",
+            "/api/auth/profile",
+            {
+                "name": "Updated Salon Admin",
+                "email": "updated.admin@example.test",
+                "phone": "+254711111111",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(response["user"]["name"], "Updated Salon Admin")
+        self.assertEqual(response["user"]["email"], "updated.admin@example.test")
+        self.assertEqual(response["user"]["phone"], "+254711111111")
+        self.assertEqual(response["user"]["role"], "admin")
+
         status, response = self.request(self.admin_opener, "GET", "/api/bootstrap")
         self.assertEqual(status, 200)
         self.assertEqual(response["business_settings"]["email"], "hello@royal.example")

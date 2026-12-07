@@ -49,6 +49,7 @@ const ADMIN_NAV_ITEMS: Array<{
   Icon: typeof CalendarDays;
 }> = [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', Icon: LayoutDashboard },
+  { id: 'profile', label: 'My Profile', shortLabel: 'Profile', Icon: UsersRound },
   { id: 'clients', label: 'Clients', shortLabel: 'Clients', Icon: Users },
   { id: 'loyalty', label: 'Loyalty Points', shortLabel: 'Loyalty', Icon: Gift },
   { id: 'expenses', label: 'Expenses', shortLabel: 'Expenses', Icon: ReceiptText },

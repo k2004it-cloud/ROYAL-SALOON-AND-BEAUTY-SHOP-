@@ -30,6 +30,7 @@ import { EmployeesView } from './components/EmployeesView';
 import { AdminAccountsView } from './components/AdminAccountsView';
 import { WorkspaceHomeView } from './components/WorkspaceHomeView';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { AdminProfileView } from './components/AdminProfileView';
 import { SystemPages } from './components/SystemPages';
 import { EmployeePages } from './components/EmployeePages';
 import { NotificationsView } from './components/NotificationsView';
@@ -49,7 +50,7 @@ const ROLE_TABS: Record<StaffRole, WorkspaceTab[]> = {
   superadmin: [
     'dashboard', 'superadmin', 'clients', 'loyalty', 'expenses', 'employees', 'catalog',
     'schedule', 'pos', 'inventory', 'reports', 'payroll', 'attendance', 'tasks',
-    'notifications', 'settings', 'system-logs', 'backups', 'support', 'training',
+    'notifications', 'profile', 'settings', 'system-logs', 'backups', 'support', 'training',
   ],
   admin: [
     'dashboard',
@@ -66,6 +67,7 @@ const ROLE_TABS: Record<StaffRole, WorkspaceTab[]> = {
     'attendance',
     'tasks',
     'notifications',
+    'profile',
     'settings',
     'system-logs',
     'backups',
@@ -641,6 +643,7 @@ export default function App() {
     : [
         { label: 'Dashboard', tab: 'dashboard' },
         ...(authUser?.role === 'superadmin' ? [{ label: 'Superadmin', tab: 'superadmin' as WorkspaceTab }] : []),
+        { label: 'My Profile', tab: 'profile' },
         { label: 'Notifications', tab: 'notifications' },
         { label: 'Clients', tab: 'clients' },
         { label: 'Loyalty Points', tab: 'loyalty' },
@@ -841,7 +844,7 @@ export default function App() {
                 <ChevronDown className="hidden h-4 w-4 text-[#071B53] sm:block" />
               </button>
               {profileMenuOpen && <div className="absolute right-0 top-14 z-50 w-48 rounded-xl border border-[#DDE6F1] bg-white p-1 shadow-xl">
-                {authUser.role === 'employee' && <button type="button" onClick={() => { navigateToTab('profile'); setProfileMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold text-[#14213D] hover:bg-[#EFF4FF]">My Profile</button>}
+                <button type="button" onClick={() => { navigateToTab('profile'); setProfileMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold text-[#14213D] hover:bg-[#EFF4FF]">My Profile</button>
                 {isAdminRole(authUser.role) && <button type="button" onClick={() => { navigateToTab('settings'); setProfileMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold text-[#14213D] hover:bg-[#EFF4FF]">Settings</button>}
                 <button type="button" onClick={() => void handleLogout()} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-red-600 hover:bg-red-50"><LogOut className="h-4 w-4" />Sign out</button>
               </div>}
@@ -857,6 +860,9 @@ export default function App() {
               data={data}
               onNavigate={navigateToTab}
             />
+          )}
+          {activeTab === 'profile' && isAdminRole(authUser.role) && (
+            <AdminProfileView user={authUser} onProfileUpdated={handleProfileUpdated} />
           )}
           {activeTab === 'my-day' && authUser.role === 'employee' && (
             <WorkspaceHomeView
@@ -1031,7 +1037,6 @@ export default function App() {
               demoMode={demoMode}
               businessSettings={data.business_settings}
               onBusinessSettingsSaved={handleBusinessSettingsSaved}
-              onProfileUpdated={handleProfileUpdated}
             />
           )}
           {activeTab === 'support' && (
@@ -1042,7 +1047,6 @@ export default function App() {
               demoMode={demoMode}
               businessSettings={data.business_settings}
               onBusinessSettingsSaved={handleBusinessSettingsSaved}
-              onProfileUpdated={handleProfileUpdated}
             />
           )}
 
