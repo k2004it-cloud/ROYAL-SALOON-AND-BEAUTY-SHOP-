@@ -490,12 +490,6 @@ export default function App() {
     navigateToTab('pos');
   };
 
-  const handleAdjustClientLoyalty = async (id: string, delta: number) => {
-    await salonApi.adjustClientLoyalty(id, delta);
-    await refreshData(businessDate);
-    showToast('Loyalty point removed');
-  };
-
   const handleCreateAppointment = async (payload: {
     client_id: string;
     stylist_id: string;
@@ -560,6 +554,7 @@ export default function App() {
     description: string;
     price_ksh: number;
     commission_rates?: Record<CommissionLevel, number>;
+    loyalty_rewardable: boolean;
     duration_min: number;
     stock_qty: number;
   }) => {
@@ -568,7 +563,7 @@ export default function App() {
     showToast('Catalog updated');
   };
 
-  const handleUpdateCatalogItem = async (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rates?: Record<CommissionLevel, number>; duration_min: number }) => {
+  const handleUpdateCatalogItem = async (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rates?: Record<CommissionLevel, number>; loyalty_rewardable?: boolean; duration_min: number }) => {
     await salonApi.updateCatalogItem(id, payload);
     await refreshData(businessDate);
     showToast('Catalog item updated');
@@ -898,7 +893,6 @@ export default function App() {
               onOpenPosForClient={handleOpenPosForClient}
               onSelectService={handleEmployeeSelectService}
               onCreateClient={handleCreateClient}
-              onAdjustLoyalty={handleAdjustClientLoyalty}
               onProfileUpdated={handleProfileUpdated}
               onReportInventory={handleReportInventory}
             />
@@ -990,7 +984,6 @@ export default function App() {
               stylists={data.stylists}
               onCreateClient={handleCreateClient}
               onUpdateClient={handleUpdateClient}
-              onAdjustLoyalty={handleAdjustClientLoyalty}
               onOpenPosForClient={handleOpenPosForClient}
               showFinancials={isAdminRole(authUser.role)}
             />

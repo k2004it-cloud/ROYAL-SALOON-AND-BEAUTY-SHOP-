@@ -14,10 +14,11 @@ interface CatalogViewProps {
     description: string;
     price_ksh: number;
     commission_rates?: Record<CommissionLevel, number>;
+    loyalty_rewardable: boolean;
     duration_min: number;
     stock_qty: number;
   }) => Promise<void>;
-  onUpdateItem: (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rates?: Record<CommissionLevel, number>; duration_min: number }) => Promise<void>;
+  onUpdateItem: (id: string, payload: { category: string; name: string; description: string; price_ksh: number; commission_rates?: Record<CommissionLevel, number>; loyalty_rewardable?: boolean; duration_min: number }) => Promise<void>;
   onDeleteItem: (id: string) => Promise<void>;
   onAdjustStock: (id: string, stockDelta: number) => Promise<void>;
 }
@@ -54,6 +55,7 @@ export function CatalogView({
     pro: '',
   });
   const [commissionError, setCommissionError] = useState('');
+  const [loyaltyRewardable, setLoyaltyRewardable] = useState(false);
   const [stockQty, setStockQty] = useState('12');
   const [restockQuantities, setRestockQuantities] = useState<Record<string, string>>({});
   const [savingStockFor, setSavingStockFor] = useState('');
@@ -80,6 +82,7 @@ export function CatalogView({
     setPriceKsh('3500');
     setDurationMin('60');
     setCommissionRates({ amateur: '', advanced: '', pro: '' });
+    setLoyaltyRewardable(false);
     setStockQty('12');
     setFormError('');
     setModalOpen(true);
@@ -99,6 +102,7 @@ export function CatalogView({
       advanced: String(item.commission_rates?.advanced ?? defaultRate),
       pro: String(item.commission_rates?.pro ?? defaultRate),
     });
+    setLoyaltyRewardable(item.loyalty_rewardable);
     setFormError('');
     setModalOpen(true);
   };
@@ -124,6 +128,7 @@ export function CatalogView({
         await onUpdateItem(editingItem.id, {
           category, name, description, price_ksh: Number(priceKsh),
           ...(kind === 'service' ? { commission_rates: serviceRates } : {}),
+          loyalty_rewardable: kind === 'service' && loyaltyRewardable,
           duration_min: Number(durationMin),
         });
       } else await onCreateItem({
@@ -133,6 +138,7 @@ export function CatalogView({
         description,
         price_ksh: Number(priceKsh),
         commission_rates: kind === 'service' ? serviceRates : undefined,
+        loyalty_rewardable: kind === 'service' && loyaltyRewardable,
         duration_min: kind === 'service' ? Number(durationMin) : 0,
         stock_qty: kind === 'product' ? Number(stockQty) : 0,
       });
@@ -188,7 +194,7 @@ export function CatalogView({
           </h1>
           <p className="text-sm text-[#667085] mt-1">
             {tab === 'service'
-              ? 'Manage salon service rates, durations, and available products'
+              ? 'Manage salon service rates, durations, loyalty eligibility, and available products'
               : 'Review product quantities, low-stock alerts, and stock adjustments'}
           </p>
         </div>
@@ -267,6 +273,7 @@ export function CatalogView({
                   {tab === 'service' ? 'Duration' : 'On Hand'}
                 </th>
                 <th className="py-3.5 px-5 text-right">Unit Price</th>
+                {tab === 'service' && <th className="py-3.5 px-5 text-right">Loyalty points</th>}
                 {tab === 'service' && <th className="py-3.5 px-5 text-right">Commission by level</th>}
                 {tab === 'product' && <th className="py-3.5 px-5 text-right">Adjust Stock</th>}
                 <th className="py-3.5 px-5 text-right">Manage</th>
@@ -300,6 +307,11 @@ export function CatalogView({
                     <td className="py-3.5 px-5 text-right tabular-ksh font-bold text-[#14213D] whitespace-nowrap">
                       {formatKsh(item.price_ksh)}
                     </td>
+                    {tab === 'service' && <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                      <span className={'inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ' + (item.loyalty_rewardable ? 'bg-emerald-50 text-emerald-700' : 'bg-[#F4F7FC] text-[#667085]')}>
+                        {item.loyalty_rewardable ? 'Rewardable' : 'No points'}
+                      </span>
+                    </td>}
                     {tab === 'service' && <td className="py-3 px-5 text-right whitespace-nowrap">
                       <div className="space-y-1 text-[10px] text-[#475467]">
                         {(['amateur', 'advanced', 'pro'] as CommissionLevel[]).map((level) => (
@@ -454,6 +466,11 @@ export function CatalogView({
                   ))}
                   <p className="text-[10px] text-[#64748B]">The employee’s assigned level selects the commission rate for this service. Products do not earn commission.</p>
                 </fieldset>}
+
+                {kind === 'service' && <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#D8DFFA] bg-[#F8FAFF] p-4">
+                  <input type="checkbox" checked={loyaltyRewardable} onChange={(event) => setLoyaltyRewardable(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[#6D28D9]" />
+                  <span><span className="block text-xs font-bold text-[#14213D]">Eligible for loyalty points</span><span className="mt-1 block text-[11px] leading-relaxed text-[#667085]">A paid ticket earns 1 point when it includes at least one service with this option enabled. New services start disabled.</span></span>
+                </label>}
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>

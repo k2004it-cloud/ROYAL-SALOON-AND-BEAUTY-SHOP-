@@ -249,6 +249,7 @@ export interface CatalogItem {
   stock_qty: number;
   sku: string;
   active: number;
+  loyalty_rewardable: boolean;
 }
 
 export interface Client {

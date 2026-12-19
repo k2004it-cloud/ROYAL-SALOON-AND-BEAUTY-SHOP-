@@ -202,6 +202,7 @@ def _save_service_commission_rates(
 
 def _catalog_item_payload(conn: sqlite3.Connection | PostgresConnection, row) -> dict:
     item = dict(row)
+    item["loyalty_rewardable"] = bool(item.get("loyalty_rewardable", 0))
     if item["kind"] != "service":
         item["commission_rate"] = 0
         item["commission_rates"] = {}
@@ -329,6 +330,22 @@ def init_db() -> None:
                 conn.execute(
                     "ALTER TABLE stylists ADD COLUMN IF NOT EXISTS commission_level TEXT NOT NULL DEFAULT 'amateur'"
                 )
+                conn.execute(
+                    "ALTER TABLE catalog_items ADD COLUMN IF NOT EXISTS loyalty_rewardable INTEGER NOT NULL DEFAULT 0"
+                )
+                ticket_item_columns = {
+                    row["column_name"]
+                    for row in conn.execute(
+                        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ticket_items'"
+                    ).fetchall()
+                }
+                if "loyalty_rewardable" not in ticket_item_columns:
+                    conn.execute(
+                        "ALTER TABLE ticket_items ADD COLUMN loyalty_rewardable INTEGER NOT NULL DEFAULT 0"
+                    )
+                    conn.execute(
+                        "UPDATE ticket_items ti SET loyalty_rewardable = 1 FROM tickets t WHERE ti.ticket_id = t.id AND ti.kind = 'service' AND t.status = 'Paid' AND t.loyalty_points_earned > 0"
+                    )
                 for level in COMMISSION_LEVELS:
                     conn.execute(
                         """
@@ -493,7 +510,8 @@ def init_db() -> None:
                 duration_min INTEGER NOT NULL DEFAULT 0,
                 stock_qty INTEGER NOT NULL DEFAULT 0,
                 sku TEXT NOT NULL DEFAULT '',
-                active INTEGER NOT NULL DEFAULT 1
+                active INTEGER NOT NULL DEFAULT 1,
+                loyalty_rewardable INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE IF NOT EXISTS service_commission_rates (
@@ -570,6 +588,7 @@ def init_db() -> None:
                 unit_price_ksh INTEGER NOT NULL,
                 line_total_ksh INTEGER NOT NULL,
                 commission_ksh INTEGER NOT NULL DEFAULT 0,
+                loyalty_rewardable INTEGER NOT NULL DEFAULT 0,
                 FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE
             );
 
@@ -666,6 +685,8 @@ def init_db() -> None:
         catalog_columns = {row["name"] for row in cur.execute("PRAGMA table_info(catalog_items)")}
         if "commission_rate" not in catalog_columns:
             cur.execute("ALTER TABLE catalog_items ADD COLUMN commission_rate REAL NOT NULL DEFAULT 0.35")
+        if "loyalty_rewardable" not in catalog_columns:
+            cur.execute("ALTER TABLE catalog_items ADD COLUMN loyalty_rewardable INTEGER NOT NULL DEFAULT 0")
         stylist_columns = {row["name"] for row in cur.execute("PRAGMA table_info(stylists)")}
         if "commission_level" not in stylist_columns:
             cur.execute("ALTER TABLE stylists ADD COLUMN commission_level TEXT NOT NULL DEFAULT 'amateur'")
@@ -677,6 +698,12 @@ def init_db() -> None:
             cur.execute("ALTER TABLE tickets ADD COLUMN loyalty_points_earned INTEGER NOT NULL DEFAULT 0")
         if "loyalty_points_redeemed" not in ticket_columns:
             cur.execute("ALTER TABLE tickets ADD COLUMN loyalty_points_redeemed INTEGER NOT NULL DEFAULT 0")
+        ticket_item_columns = {row["name"] for row in cur.execute("PRAGMA table_info(ticket_items)")}
+        if "loyalty_rewardable" not in ticket_item_columns:
+            cur.execute("ALTER TABLE ticket_items ADD COLUMN loyalty_rewardable INTEGER NOT NULL DEFAULT 0")
+            cur.execute(
+                "UPDATE ticket_items SET loyalty_rewardable = 1 WHERE kind = 'service' AND ticket_id IN (SELECT id FROM tickets WHERE status = 'Paid' AND loyalty_points_earned > 0)"
+            )
 
         settings_columns = {row["name"] for row in cur.execute("PRAGMA table_info(business_settings)")}
         task_columns = {row["name"] for row in cur.execute("PRAGMA table_info(staff_tasks)")}
@@ -1800,7 +1827,7 @@ def attach_client_loyalty_history(conn: sqlite3.Connection, clients: list[dict])
         FROM tickets t
         JOIN ticket_items ti ON ti.ticket_id = t.id
         WHERE t.status = 'Paid' AND t.loyalty_points_earned > 0
-          AND t.client_id != '' AND ti.kind = 'service'
+          AND t.client_id != '' AND ti.kind = 'service' AND ti.loyalty_rewardable = 1
         ORDER BY t.created_at DESC, ti.item_name
         """
     ).fetchall()
@@ -3557,6 +3584,9 @@ class SalonHandler(BaseHTTPRequestHandler):
                     return
 
                 if path == "/api/catalog":
+                    if user["role"] not in {"admin", "superadmin"}:
+                        self._send_json(403, {"error": "Administrator access is required to manage salon services."})
+                        return
                     kind = body.get("kind", "service").strip()
                     if kind not in {"service", "product"}:
                         self._send_json(400, {"error": "Choose service or product for the catalog item."})
@@ -3566,6 +3596,14 @@ class SalonHandler(BaseHTTPRequestHandler):
                     price_ksh = int(body.get("price_ksh", 0))
                     if not name or price_ksh <= 0:
                         self._send_json(400, {"error": "Item name and a positive price in KSh are required."})
+                        return
+                    loyalty_value = body.get("loyalty_rewardable", False)
+                    if loyalty_value not in (True, False, 0, 1):
+                        self._send_json(400, {"error": "Choose whether this service is eligible for loyalty points."})
+                        return
+                    loyalty_rewardable = int(bool(loyalty_value)) if kind == "service" else 0
+                    if kind == "product" and bool(loyalty_value):
+                        self._send_json(400, {"error": "Retail products cannot be marked as loyalty-rewardable services."})
                         return
                     service_rates = None
                     commission_rate = 0.0
@@ -3588,10 +3626,10 @@ class SalonHandler(BaseHTTPRequestHandler):
                     sku = body.get("sku", "").strip() or f"{'SRV' if kind == 'service' else 'RTL'}-{uuid.uuid4().hex[:4].upper()}"
                     conn.execute(
                         """
-                        INSERT INTO catalog_items (id, kind, category, name, description, price_ksh, commission_rate, duration_min, stock_qty, sku)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        INSERT INTO catalog_items (id, kind, category, name, description, price_ksh, commission_rate, duration_min, stock_qty, sku, loyalty_rewardable)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                        (item_id, kind, category, name, body.get("description", "").strip(), price_ksh, commission_rate, duration_min, stock_qty, sku),
+                        (item_id, kind, category, name, body.get("description", "").strip(), price_ksh, commission_rate, duration_min, stock_qty, sku, loyalty_rewardable),
                     )
                     if service_rates is not None:
                         _save_service_commission_rates(
@@ -3705,6 +3743,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                                 "catalog_item_id": cat_id,
                                 "item_name": cat_row["name"],
                                 "kind": cat_row["kind"],
+                                "loyalty_rewardable": bool(cat_row["loyalty_rewardable"]),
                                 "stylist_id": sid,
                                 "stylist_name": s_name,
                                 "quantity": qty,
@@ -3768,7 +3807,10 @@ class SalonHandler(BaseHTTPRequestHandler):
                         else:
                             reward_redeemed = False
 
-                    loyalty_earned = 1 if client_id and any(item["kind"] == "service" for item in prepared_items) else 0
+                    loyalty_earned = 1 if client_id and any(
+                        item["kind"] == "service" and item["loyalty_rewardable"]
+                        for item in prepared_items
+                    ) else 0
 
                     discount_base_ksh = max(0, items_subtotal_ksh - loyalty_reward_discount_ksh)
                     if discount_type == "percent":
@@ -3831,8 +3873,8 @@ class SalonHandler(BaseHTTPRequestHandler):
                     for pi in prepared_items:
                         conn.execute(
                             """
-                            INSERT INTO ticket_items (id, ticket_id, catalog_item_id, item_name, kind, stylist_id, stylist_name, quantity, unit_price_ksh, line_total_ksh, commission_ksh)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            INSERT INTO ticket_items (id, ticket_id, catalog_item_id, item_name, kind, stylist_id, stylist_name, quantity, unit_price_ksh, line_total_ksh, commission_ksh, loyalty_rewardable)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """,
                             (
                                 pi["id"],
@@ -3846,6 +3888,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                                 pi["unit_price_ksh"],
                                 pi["line_total_ksh"],
                                 pi["commission_ksh"],
+                                int(pi.get("loyalty_rewardable", False)),
                             ),
                         )
                         if pi["kind"] == "product":
@@ -4344,31 +4387,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                     return
 
                 if path.startswith("/api/clients/") and path.endswith("/loyalty"):
-                    if user["role"] not in {"admin", "superadmin", "employee"}:
-                        self._send_json(403, {"error": "Administrator or employee access is required to adjust loyalty points."})
-                        return
-                    cli_id = path.split("/")[-2]
-                    try:
-                        delta = body.get("points_delta")
-                        if isinstance(delta, bool) or not isinstance(delta, (int, float)) or int(delta) != delta or delta == 0 or abs(delta) > 10000:
-                            raise ValueError
-                        delta = int(delta)
-                    except (TypeError, ValueError):
-                        self._send_json(400, {"error": "Enter a non-zero whole number of points up to 10,000."})
-                        return
-                    if delta > 0:
-                        self._send_json(400, {"error": "Loyalty points are awarded automatically after a paid salon service."})
-                        return
-                    existing = conn.execute("SELECT id FROM clients WHERE id = ?", (cli_id,)).fetchone()
-                    if not existing:
-                        self._send_json(404, {"error": "Client not found."})
-                        return
-                    conn.execute("UPDATE clients SET loyalty_points = MAX(0, loyalty_points + ?) WHERE id = ?", (delta, cli_id))
-                    actual = int(conn.execute("SELECT loyalty_points FROM clients WHERE id = ?", (cli_id,)).fetchone()["loyalty_points"])
-                    _record_audit_event(conn, user, "adjust", "client_loyalty", f"Manually adjusted loyalty points by {delta:+d} (balance: {actual}).", cli_id)
-                    conn.commit()
-                    row = dict(conn.execute("SELECT * FROM clients WHERE id = ?", (cli_id,)).fetchone())
-                    self._send_json(200, {"client": row})
+                    self._send_json(403, {"error": "Loyalty points are system-generated from administrator-approved services and cannot be adjusted manually."})
                     return
 
                 if path.startswith("/api/clients/"):
@@ -4410,7 +4429,20 @@ class SalonHandler(BaseHTTPRequestHandler):
 
                     stock_delta = body.get("stock_delta")
                     commission_rate = 0.0 if existing["kind"] == "product" else float(existing["commission_rate"])
+                    loyalty_rewardable = int(existing["loyalty_rewardable"] or 0)
                     service_rates = None
+                    if "loyalty_rewardable" in body:
+                        if user["role"] not in {"admin", "superadmin"}:
+                            self._send_json(403, {"error": "Only an administrator can approve services for loyalty points."})
+                            return
+                        loyalty_value = body["loyalty_rewardable"]
+                        if loyalty_value not in (True, False, 0, 1):
+                            self._send_json(400, {"error": "Choose whether this service is eligible for loyalty points."})
+                            return
+                        if existing["kind"] == "product" and bool(loyalty_value):
+                            self._send_json(400, {"error": "Retail products cannot be marked as loyalty-rewardable services."})
+                            return
+                        loyalty_rewardable = int(bool(loyalty_value)) if existing["kind"] == "service" else 0
                     if existing["kind"] == "product" and (
                         "commission_rate" in body or "commission_rates" in body
                     ):
@@ -4419,7 +4451,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                     if existing["kind"] == "service" and (
                         "commission_rate" in body or "commission_rates" in body
                     ):
-                        if user["role"] != "admin":
+                        if user["role"] not in {"admin", "superadmin"}:
                             self._send_json(403, {"error": "Only an administrator can change service commission rates."})
                             return
                         raw_rates = body.get("commission_rates")
@@ -4464,7 +4496,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                     conn.execute(
                         """
                         UPDATE catalog_items
-                        SET name = ?, category = ?, description = ?, price_ksh = ?, commission_rate = ?, duration_min = ?, stock_qty = ?
+                        SET name = ?, category = ?, description = ?, price_ksh = ?, commission_rate = ?, duration_min = ?, stock_qty = ?, loyalty_rewardable = ?
                         WHERE id = ?
                         """,
                         (
@@ -4475,6 +4507,7 @@ class SalonHandler(BaseHTTPRequestHandler):
                             commission_rate,
                             int(body.get("duration_min", existing["duration_min"])),
                             new_stock,
+                            loyalty_rewardable,
                             item_id,
                         ),
                     )
@@ -4492,8 +4525,12 @@ class SalonHandler(BaseHTTPRequestHandler):
                         "adjust_stock" if "stock_delta" in body or "stock_qty" in body else "update",
                         "catalog_item",
                         (
-                            "Service commission rates by employee level updated."
+                            "Service commission rates and loyalty eligibility updated."
+                            if service_rates is not None and "loyalty_rewardable" in body
+                            else "Service commission rates by employee level updated."
                             if service_rates is not None
+                            else "Service loyalty eligibility updated."
+                            if "loyalty_rewardable" in body
                             else "Inventory stock adjusted."
                             if "stock_delta" in body or "stock_qty" in body
                             else "Catalog item updated."

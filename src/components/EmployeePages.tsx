@@ -20,7 +20,6 @@ interface EmployeePagesProps {
   onOpenPosForClient: (clientId: string) => void;
   onSelectService: (service: CatalogItem, stylistId: string) => void;
   onCreateClient: (payload: { name: string; phone: string; email?: string }) => Promise<void>;
-  onAdjustLoyalty: (clientId: string, delta: number) => Promise<void>;
   onProfileUpdated: (user: StaffUser) => void;
   onReportInventory: (payload: { catalog_item_id: string; report_type: InventoryReportType; quantity: number; note: string }) => Promise<void>;
 }
@@ -42,7 +41,7 @@ function EmptyCard({ text }: { text: string }) {
   return <div className="salon-card col-span-full rounded-2xl px-5 py-10 text-center text-sm font-semibold text-[#64748B]">{text}</div>;
 }
 
-export function EmployeePages({ tab, appointments, clients, catalog, stylists, user, dashboard, date, onNavigate, onUpdateAppointment, onOpenPosForClient, onSelectService, onCreateClient, onAdjustLoyalty, onProfileUpdated, onReportInventory }: EmployeePagesProps) {
+export function EmployeePages({ tab, appointments, clients, catalog, stylists, user, dashboard, date, onNavigate, onUpdateAppointment, onOpenPosForClient, onSelectService, onCreateClient, onProfileUpdated, onReportInventory }: EmployeePagesProps) {
   const [search, setSearch] = useState('');
   const [showNewClient, setShowNewClient] = useState(false);
   const [newClientName, setNewClientName] = useState('');
@@ -51,7 +50,6 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
   const [selectedExistingClientId, setSelectedExistingClientId] = useState('');
   const [clientFormError, setClientFormError] = useState('');
   const [clientSaving, setClientSaving] = useState(false);
-  const [loyaltyBusy, setLoyaltyBusy] = useState('');
   const [passwordNotice, setPasswordNotice] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -273,13 +271,6 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
     finally { setClientSaving(false); }
   };
 
-  const changeLoyalty = async (client: Client, delta: number) => {
-    setLoyaltyBusy(client.id);
-    try { await onAdjustLoyalty(client.id, delta); }
-    catch (error) { setClientFormError(error instanceof Error ? error.message : 'Unable to adjust points.'); }
-    finally { setLoyaltyBusy(''); }
-  };
-
   const setEarningsPeriod = (period: 'day' | 'week' | 'month') => {
     const end = new Date(date + 'T12:00:00');
     const start = new Date(end);
@@ -341,6 +332,7 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
               {serviceItems.map((service) => <button type="button" key={service.id} onClick={() => onSelectService(service, user.stylist_id || stylist?.id || '')} className="w-full rounded-xl border border-[#E1E7F0] bg-white p-4 text-left transition hover:border-[#93B4F4] hover:bg-[#F8FAFF] active:scale-[0.99]">
                 <div className="flex items-start justify-between gap-2"><div><p className="text-sm font-bold text-[#14213D]">{service.name}</p><p className="mt-1 text-xs text-[#64748B]">{service.category} · {service.duration_min} min</p></div><span className="text-sm font-extrabold text-[#0B5ED7]">{formatKsh(service.price_ksh)}</span></div>
                 {service.description && <p className="mt-2 text-xs text-[#667085]">{service.description}</p>}
+                {service.loyalty_rewardable && <span className="mt-2 inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">Rewardable service</span>}
                 <p className="mt-3 text-[10px] font-bold uppercase tracking-wide text-[#0B5ED7]">Tap to add to sale</p>
               </button>)}
               {!serviceItems.length && <EmptyCard text="No active services are available." />}
@@ -357,7 +349,7 @@ export function EmployeePages({ tab, appointments, clients, catalog, stylists, u
             {visibleClients.length ? <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">{visibleClients.map((client) => <article key={client.id} className="rounded-xl border border-[#E1E7F0] bg-white p-4">
               <div className="flex items-start justify-between gap-2"><div><p className="text-sm font-bold text-[#14213D]">{client.name}</p><p className="mt-1 text-xs text-[#64748B]">{client.phone}</p><p className="mt-1 text-[10px] text-[#667085]">{client.visit_count} visits{client.last_visit ? ` · Last visit ${client.last_visit}` : ''}</p></div><button type="button" onClick={() => onOpenPosForClient(client.id)} className="rounded-lg bg-[#0D6EFD] px-2.5 py-1.5 text-[10px] font-bold text-white">Start sale</button></div>
               {client.service_history?.length ? <div className="mt-3 border-t border-[#EEF1F6] pt-2"><p className="text-[10px] font-bold uppercase tracking-wide text-[#64748B]">Recent services with you</p><ul className="mt-1 space-y-1">{client.service_history.slice(0, 3).map((visit, index) => <li key={visit.date + visit.service_name + index} className="flex justify-between gap-2 text-[10px] text-[#475467]"><span className="truncate">{visit.service_name} · {visit.duration_min} min</span><span className="shrink-0">{visit.date}</span></li>)}</ul></div> : <p className="mt-3 text-[10px] text-[#98A2B3]">No completed services recorded with you yet.</p>}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F4F7FC] p-2.5"><div><span className="text-xs font-bold text-[#6D28D9]">{client.loyalty_points || 0} loyalty points</span><p className="text-[10px] text-[#667085]">Earned after paid services</p></div><button type="button" disabled={loyaltyBusy === client.id} onClick={() => void changeLoyalty(client, -1)} aria-label={`Remove one loyalty point from ${client.name}`} className="h-8 rounded-md border border-[#DDE6F1] bg-white px-2 text-xs font-bold text-[#344054] disabled:opacity-50">−1 correction</button></div>
+              <div className="mt-3 rounded-lg bg-[#F4F7FC] p-2.5"><span className="text-xs font-bold text-[#6D28D9]">{client.loyalty_points || 0} loyalty points</span><p className="text-[10px] text-[#667085]">Automatically awarded for eligible services</p></div>
               {client.formula_notes && <p className="mt-3 rounded-lg bg-[#F3F5FF] p-3 text-xs text-[#475467]"><strong>Formula / notes:</strong> {client.formula_notes}</p>}
             </article>)}</div> : <EmptyCard text={search ? 'No clients match your search.' : 'No client profiles are available yet.'} />}
           </section>

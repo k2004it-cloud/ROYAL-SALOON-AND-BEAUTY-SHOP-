@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, Search, X, ShoppingBag, Minus } from 'lucide-react';
+import { Plus, Search, X, ShoppingBag } from 'lucide-react';
 import type { Client, Stylist } from '../types';
 import { formatKsh } from '../api/client';
 import { StylistAvatar } from './StylistAvatar';
@@ -25,7 +25,6 @@ interface ClientsViewProps {
     }>
   ) => Promise<void>;
   onOpenPosForClient: (clientId: string) => void;
-  onAdjustLoyalty: (clientId: string, delta: number) => Promise<void>;
   showFinancials: boolean;
 }
 
@@ -35,7 +34,6 @@ export function ClientsView({
   onCreateClient,
   onUpdateClient,
   onOpenPosForClient,
-  onAdjustLoyalty,
   showFinancials,
 }: ClientsViewProps) {
   const [query, setQuery] = useState('');
@@ -50,16 +48,6 @@ export function ClientsView({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [selectedExistingClient, setSelectedExistingClient] = useState<Client | null>(null);
-  const [loyaltyBusy, setLoyaltyBusy] = useState('');
-  const [loyaltyError, setLoyaltyError] = useState('');
-
-  const changeLoyalty = async (client: Client, delta: number) => {
-    setLoyaltyBusy(client.id); setLoyaltyError('');
-    try { await onAdjustLoyalty(client.id, delta); }
-    catch (error) { setLoyaltyError(error instanceof Error ? error.message : 'Unable to adjust loyalty points.'); }
-    finally { setLoyaltyBusy(''); }
-  };
-
   const stylistMap = useMemo(
     () => new Map(stylists.map((s) => [s.id, s])),
     [stylists]
@@ -188,7 +176,6 @@ export function ClientsView({
       </div>
 
       {/* Compact client directory */}
-      {loyaltyError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{loyaltyError}</p>}
       {filtered.length === 0 ? (
         <div className="salon-card rounded-2xl p-10 text-center">
           <p className="text-sm font-semibold text-[#14213D]">No client profiles match your search</p>
@@ -242,7 +229,6 @@ export function ClientsView({
                       {showFinancials && <td className="whitespace-nowrap px-3 py-3 text-right text-xs font-semibold tabular-ksh text-[#344054]">{formatKsh(client.total_spent_ksh)}</td>}
                       <td className="px-5 py-3">
                         <div className="flex items-center justify-end gap-2">
-                          <button type="button" disabled={loyaltyBusy === client.id || points <= 0} onClick={() => void changeLoyalty(client, -1)} title="Remove one loyalty point" aria-label={'Remove one loyalty point from ' + client.name} className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#E1E7F0] px-2.5 text-xs font-semibold text-[#667085] transition-colors hover:bg-[#F4F7FC] disabled:cursor-not-allowed disabled:opacity-40"><Minus className="h-3.5 w-3.5" />1</button>
                           <button type="button" onClick={() => openEditModal(client)} className="h-9 rounded-lg border border-[#E1E7F0] px-3 text-xs font-semibold text-[#14213D] transition-colors hover:bg-[#F4F7FC]">Edit</button>
                           <button type="button" onClick={() => onOpenPosForClient(client.id)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#EDE9FE] px-3 text-xs font-semibold text-[#6D28D9] transition-colors hover:bg-[#DDD6FE]"><ShoppingBag className="h-3.5 w-3.5" />POS</button>
                         </div>

@@ -379,12 +379,6 @@ export const salonApi = {
     });
   },
 
-  adjustClientLoyalty(id: string, points_delta: number): Promise<{ client: Client }> {
-    return apiRequest(`/api/clients/${encodeURIComponent(id)}/loyalty`, {
-      method: 'PATCH', body: JSON.stringify({ points_delta }),
-    });
-  },
-
   createCatalogItem(payload: {
     kind: 'service' | 'product';
     category: string;
@@ -393,6 +387,7 @@ export const salonApi = {
     price_ksh: number;
     commission_rate?: number;
     commission_rates?: Record<CommissionLevel, number>;
+    loyalty_rewardable?: boolean;
     duration_min?: number;
     stock_qty?: number;
     sku?: string;
@@ -415,6 +410,7 @@ export const salonApi = {
       stock_delta: number;
       commission_rate: number;
       commission_rates: Record<CommissionLevel, number>;
+      loyalty_rewardable: boolean;
     }>
   ): Promise<{ item: CatalogItem }> {
     return apiRequest(`/api/catalog/${encodeURIComponent(id)}`, {
