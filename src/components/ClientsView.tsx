@@ -56,10 +56,13 @@ export function ClientsView({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return clients;
+    const phoneQuery = q.replace(/\D/g, '');
     return clients.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
+        (phoneQuery.length > 0 && c.phone.replace(/\D/g, '').includes(phoneQuery)) ||
         c.formula_notes.toLowerCase().includes(q)
     );
   }, [clients, query]);
@@ -154,15 +157,17 @@ export function ClientsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative w-full sm:w-72">
+          <div className="relative w-full sm:w-80">
             <Search className="h-4 w-4 text-[#667085] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name, phone, formula..."
-              className="salon-input w-full pl-10 pr-3 text-sm text-[#14213D]"
+              aria-label="Search clients by name, phone, email, or formula notes"
+              placeholder="Search name, phone, email, or notes"
+              className="salon-input w-full pl-10 pr-10 text-sm text-[#14213D]"
             />
+            {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear client search" className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#667085] hover:bg-[#F4F7FC]"><X className="h-4 w-4" /></button>}
           </div>
           <button
             type="button"
@@ -178,8 +183,9 @@ export function ClientsView({
       {/* Compact client directory */}
       {filtered.length === 0 ? (
         <div className="salon-card rounded-2xl p-10 text-center">
-          <p className="text-sm font-semibold text-[#14213D]">No client profiles match your search</p>
-          <p className="mt-1 text-xs text-[#667085]">Try another query or create a new client profile.</p>
+          <p className="text-sm font-semibold text-[#14213D]">{query ? 'No client profiles match your search' : 'No client profiles yet'}</p>
+          <p className="mt-1 text-xs text-[#667085]">{query ? 'Try a different name, phone number, email, or formula note.' : 'Add a client profile to start the directory.'}</p>
+          {query && <button type="button" onClick={() => setQuery('')} className="mt-3 rounded-lg border border-[#E1E7F0] px-3 py-2 text-xs font-semibold text-[#14213D] hover:bg-[#F4F7FC]">Clear search</button>}
         </div>
       ) : (
         <section className="salon-card overflow-hidden rounded-2xl">
