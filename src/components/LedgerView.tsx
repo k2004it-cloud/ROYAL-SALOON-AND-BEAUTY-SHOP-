@@ -85,7 +85,7 @@ export function LedgerView({
           href={salonApi.exportLedgerUrl(startDate, endDate)}
           aria-disabled={!startDate || !endDate || startDate > endDate}
           download
-          className={`h-11 px-5 rounded-lg bg-[#071426] hover:bg-[#071426] text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${!startDate || !endDate || startDate > endDate ? 'pointer-events-none opacity-50' : ''}`}
+          className={`h-11 w-full justify-center px-5 rounded-lg bg-[#071426] hover:bg-[#071426] text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 sm:w-auto ${!startDate || !endDate || startDate > endDate ? 'pointer-events-none opacity-50' : ''}`}
         >
           <Download className="h-4 w-4" />
           Download CSV
@@ -97,9 +97,9 @@ export function LedgerView({
           <h2 className="flex items-center gap-2 text-sm font-bold text-[#14213D]"><CalendarDays className="h-4 w-4 text-[#0D6EFD]" />Select report dates</h2>
           <p className="mt-1 text-xs text-[#64748B]">The selected dates are included in the report.</p>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs font-semibold text-[#475467]">From<input type="date" value={startDate} max={endDate || undefined} onChange={(event) => setStartDate(event.target.value)} className="salon-input mt-1 block px-3 text-sm" /></label>
-          <label className="text-xs font-semibold text-[#475467]">To<input type="date" value={endDate} min={startDate || undefined} onChange={(event) => setEndDate(event.target.value)} className="salon-input mt-1 block px-3 text-sm" /></label>
+        <div className="grid w-full grid-cols-1 gap-3 sm:flex sm:w-auto sm:flex-wrap sm:items-end">
+          <label className="text-xs font-semibold text-[#475467]">From<input type="date" value={startDate} max={endDate || undefined} onChange={(event) => setStartDate(event.target.value)} className="salon-input mt-1 block w-full px-3 text-sm sm:w-auto" /></label>
+          <label className="text-xs font-semibold text-[#475467]">To<input type="date" value={endDate} min={startDate || undefined} onChange={(event) => setEndDate(event.target.value)} className="salon-input mt-1 block w-full px-3 text-sm sm:w-auto" /></label>
         </div>
       </section>
 
@@ -226,16 +226,16 @@ export function LedgerView({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[820px] text-left border-collapse">
               <thead>
                 <tr className="bg-[#F4F7FC] border-b border-[#E1E7F0] text-xs font-semibold text-[#667085]">
-                  <th className="py-3 px-5">Ticket #</th>
-                  <th className="py-3 px-5">Date</th>
-                  <th className="py-3 px-5">Client</th>
-                  <th className="py-3 px-5">Tender</th>
-                  <th className="py-3 px-5">Status</th>
-                  <th className="py-3 px-5 text-right">Total</th>
-                  <th className="py-3 px-5 text-right">Actions</th>
+                  <th scope="col" className="py-3 px-5">Ticket #</th>
+                  <th scope="col" className="py-3 px-5">Date</th>
+                  <th scope="col" className="py-3 px-5">Client</th>
+                  <th scope="col" className="py-3 px-5">Tender</th>
+                  <th scope="col" className="py-3 px-5">Status</th>
+                  <th scope="col" className="py-3 px-5 text-right">Total</th>
+                  <th scope="col" className="py-3 px-5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E1E7F0] text-sm">

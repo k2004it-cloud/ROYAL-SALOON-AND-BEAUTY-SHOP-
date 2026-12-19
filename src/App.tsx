@@ -44,7 +44,7 @@ import { SuperadminView } from './components/SuperadminView';
 import { TrainingView } from './components/TrainingView';
 import { BrandFooter } from './components/BrandFooter';
 import { ThemeToggle } from './components/ThemeToggle';
-import { Bell, CalendarDays, ChevronDown, Crown, LogOut, Menu, Search } from 'lucide-react';
+import { Bell, CalendarDays, ChevronDown, Crown, LogOut, Menu, Search, X } from 'lucide-react';
 
 const ROLE_TABS: Record<StaffRole, WorkspaceTab[]> = {
   superadmin: [
@@ -1051,9 +1051,11 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="beauty-toast no-print fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto z-50 rounded-xl bg-[#071A34] text-white px-4 py-3 text-xs font-semibold shadow-[0_16px_32px_-12px_rgba(7,26,52,0.38)] border border-[#B7D2FF]/20 md:max-w-sm"
+          aria-live="polite"
+          className="beauty-toast no-print fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto z-50 flex items-center justify-between gap-3 rounded-xl bg-[#071A34] text-white px-4 py-3 text-xs font-semibold shadow-[0_16px_32px_-12px_rgba(7,26,52,0.38)] border border-[#B7D2FF]/20 md:max-w-sm"
         >
-          {toast}
+          <span>{toast}</span>
+          <button type="button" onClick={() => setToast('')} aria-label="Dismiss message" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/80 hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button>
         </div>
       )}
     </div>

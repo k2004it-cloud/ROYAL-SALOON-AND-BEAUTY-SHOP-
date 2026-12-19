@@ -6,6 +6,13 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    define: {
+      __APP_BUILD__: JSON.stringify(
+        process.env.GITHUB_SHA?.slice(0, 7) ||
+        process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ||
+        new Date().toISOString().replace('T', ' ').replace(/:\d{2}\.\d{3}Z$/, ' UTC'),
+      ),
+    },
     plugins: [
       react(),
       tailwindcss(),
