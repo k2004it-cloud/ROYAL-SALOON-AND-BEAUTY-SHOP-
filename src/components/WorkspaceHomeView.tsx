@@ -136,7 +136,7 @@ export function WorkspaceHomeView({ user, date, appointments, stylists, catalog,
         </article>
         <article className="salon-card flex flex-col items-center rounded-2xl p-4 text-center xl:p-3">
           <h2 className="mb-3 flex items-center gap-2 self-start text-lg font-extrabold text-[#14213D] xl:mb-2"><ChartNoAxesColumnIncreasing className="h-5 w-5 text-[#0D6EFD]" />Your Performance</h2>
-          <div className="flex h-32 w-32 items-center justify-center rounded-full p-2 xl:h-24 xl:w-24" style={{ background: 'conic-gradient(#10A66A ' + performance + '%, #DCE5F1 0)' }}><div className="flex h-full w-full items-center justify-center rounded-full bg-white text-2xl font-extrabold text-[#14213D]">{performance}%</div></div>
+          <div className="flex h-32 w-32 items-center justify-center rounded-full p-2 xl:h-24 xl:w-24" style={{ background: 'conic-gradient(#10A66A ' + performance + '%, var(--theme-ring-track) 0)' }}><div className="flex h-full w-full items-center justify-center rounded-full bg-white text-2xl font-extrabold text-[#14213D]">{performance}%</div></div>
           <p className="mt-3 text-sm font-extrabold text-[#14213D]">{performance >= 90 ? 'Excellent Performance' : performance >= 70 ? 'Good Progress' : 'Keep Building'}</p>
           <p className="mt-1 text-[11px] text-[#64748B]">Based on completed appointments today.</p>
           <button type="button" onClick={() => onNavigate('reports')} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#071B53] px-3 py-2 text-xs font-bold text-white xl:mt-2 xl:py-1.5">View Reports <ArrowRight className="h-4 w-4" /></button>
