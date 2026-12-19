@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, Search, X, ShoppingBag } from 'lucide-react';
+import { Plus, Search, X, ShoppingBag, Minus } from 'lucide-react';
 import type { Client, Stylist } from '../types';
 import { formatKsh } from '../api/client';
 import { StylistAvatar } from './StylistAvatar';
@@ -187,98 +187,74 @@ export function ClientsView({
         </div>
       </div>
 
-      {/* Client Cards Grid */}
+      {/* Compact client directory */}
       {loyaltyError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{loyaltyError}</p>}
       {filtered.length === 0 ? (
         <div className="salon-card rounded-2xl p-10 text-center">
           <p className="text-sm font-semibold text-[#14213D]">No client profiles match your search</p>
-          <p className="text-xs text-[#667085] mt-1">
-            Try another query or create a new boutique client profile.
-          </p>
+          <p className="mt-1 text-xs text-[#667085]">Try another query or create a new client profile.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {filtered.map((client) => {
-            const pref = stylistMap.get(client.preferred_stylist_id);
-            return (
-              <div
-                key={client.id}
-                className="salon-card rounded-2xl p-5 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="font-serif-editorial text-xl font-semibold text-[#14213D] truncate">
-                        {client.name}
-                      </h2>
-                      <p className="text-xs text-[#667085] mt-0.5 tabular-ksh">
-                        {client.phone}
-                        {client.email ? ` · ${client.email}` : ''}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(client)}
-                      className="h-9 px-3 rounded-lg border border-[#E1E7F0] text-xs font-semibold text-[#14213D] hover:bg-[#F4F7FC] shrink-0"
-                    >
-                      Edit
-                    </button>
-                  </div>
-
-                  {/* Formula Notes */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F4F7FC] p-3"><div><p className="text-[10px] font-semibold uppercase tracking-wide text-[#667085]">Loyalty points</p><p className="text-lg font-bold text-[#6D28D9]">{client.loyalty_points || 0}</p><p className="text-[10px] text-[#667085]">Earned after paid services</p></div><button type="button" disabled={loyaltyBusy === client.id} onClick={() => void changeLoyalty(client, -1)} aria-label={`Remove one loyalty point from ${client.name}`} className="h-9 rounded-lg border border-[#DDE6F1] bg-white px-3 text-xs font-bold text-[#344054] disabled:opacity-50">−1 correction</button></div>
-                  <div className="rounded-xl bg-[#F4F7FC] border border-[#E1E7F0] p-3">
-                    <p className="text-[11px] font-bold tracking-[0.03em] text-[#667085]">
-                      Studio Formula & Notes
-                    </p>
-                    <p className="text-xs text-[#14213D] mt-1 leading-relaxed">
-                      {client.formula_notes || 'No formula notes recorded yet.'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-3 pt-2 border-t border-[#E1E7F0]">
-                  <div className="flex items-center justify-between text-xs">
-                    <div>
-                      <span className="text-[#667085]">Visits: </span>
-                      <span className="font-bold text-[#14213D] tabular-ksh">
-                        {client.visit_count}
-                      </span>
-                    </div>
-                    {showFinancials && <div>
-                      <span className="text-[#667085]">Lifetime: </span>
-                      <span className="font-bold text-[#14213D] tabular-ksh">
-                        {formatKsh(client.total_spent_ksh)}
-                      </span>
-                    </div>}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    {pref ? (
-                      <div className="flex items-center gap-2 min-w-0">
-                        <StylistAvatar src={pref.avatar_url} name={pref.name} size="sm" />
-                        <span className="text-xs font-medium text-[#344054] truncate">
-                          {pref.name}
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-[#667085]">Any Stylist</span>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenPosForClient(client.id)}
-                      className="h-9 px-3 rounded-lg bg-[#EDE9FE] text-[#6D28D9] text-xs font-semibold hover:bg-[#DDD6FE] inline-flex items-center gap-1.5 shrink-0"
-                    >
-                      <ShoppingBag className="h-3.5 w-3.5" />
-                      POS Ticket
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <section className="salon-card overflow-hidden rounded-2xl">
+          <div className="flex items-center justify-between gap-3 border-b border-[#E1E7F0] px-4 py-3 sm:px-5">
+            <div>
+              <p className="text-sm font-semibold text-[#14213D]">Client directory</p>
+              <p className="mt-0.5 text-xs text-[#667085]">Showing {filtered.length} of {clients.length} clients</p>
+            </div>
+            <span className="hidden rounded-full bg-[#F4F7FC] px-3 py-1 text-[11px] font-semibold text-[#667085] sm:inline-flex">Sorted by name</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[790px] border-collapse text-left">
+              <thead>
+                <tr className="bg-[#F8FAFD] text-[10px] font-bold uppercase tracking-[0.12em] text-[#667085]">
+                  <th scope="col" className="px-5 py-3 font-bold">Client</th>
+                  <th scope="col" className="px-3 py-3 text-center font-bold">Visits</th>
+                  <th scope="col" className="px-3 py-3 text-center font-bold">Loyalty</th>
+                  <th scope="col" className="px-3 py-3 font-bold">Preferred stylist</th>
+                  {showFinancials && <th scope="col" className="px-3 py-3 text-right font-bold">Lifetime</th>}
+                  <th scope="col" className="px-5 py-3 text-right font-bold">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E8EDF4]">
+                {filtered.map((client) => {
+                  const pref = stylistMap.get(client.preferred_stylist_id);
+                  const points = client.loyalty_points || 0;
+                  const initials = client.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+                  return (
+                    <tr key={client.id} className="transition-colors hover:bg-[#F8FAFD]">
+                      <td className="w-[38%] px-5 py-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EDE9FE] text-sm font-bold text-[#6D28D9]">{initials}</span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-[#14213D]">{client.name}</p>
+                            <p className="truncate text-xs text-[#667085] tabular-ksh">{client.phone || 'No phone number'}{client.email ? ' · ' + client.email : ''}</p>
+                            <p className="truncate text-[11px] text-[#98A2B3]" title={client.formula_notes || 'No formula notes recorded'}>{client.formula_notes || 'No formula notes recorded'}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-center"><span className="inline-flex min-w-9 justify-center rounded-lg bg-[#F4F7FC] px-2.5 py-1.5 text-sm font-bold tabular-ksh text-[#14213D]">{client.visit_count}</span></td>
+                      <td className="px-3 py-3 text-center"><span className="inline-flex min-w-9 justify-center rounded-lg bg-[#F3E8FF] px-2.5 py-1.5 text-sm font-bold tabular-ksh text-[#6D28D9]">{points}</span></td>
+                      <td className="px-3 py-3">
+                        {pref ? (
+                          <div className="flex items-center gap-2"><StylistAvatar src={pref.avatar_url} name={pref.name} size="sm" /><span className="max-w-32 truncate text-xs font-medium text-[#344054]">{pref.name}</span></div>
+                        ) : <span className="text-xs text-[#667085]">Any stylist</span>}
+                      </td>
+                      {showFinancials && <td className="whitespace-nowrap px-3 py-3 text-right text-xs font-semibold tabular-ksh text-[#344054]">{formatKsh(client.total_spent_ksh)}</td>}
+                      <td className="px-5 py-3">
+                        <div className="flex items-center justify-end gap-2">
+                          <button type="button" disabled={loyaltyBusy === client.id || points <= 0} onClick={() => void changeLoyalty(client, -1)} title="Remove one loyalty point" aria-label={'Remove one loyalty point from ' + client.name} className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#E1E7F0] px-2.5 text-xs font-semibold text-[#667085] transition-colors hover:bg-[#F4F7FC] disabled:cursor-not-allowed disabled:opacity-40"><Minus className="h-3.5 w-3.5" />1</button>
+                          <button type="button" onClick={() => openEditModal(client)} className="h-9 rounded-lg border border-[#E1E7F0] px-3 text-xs font-semibold text-[#14213D] transition-colors hover:bg-[#F4F7FC]">Edit</button>
+                          <button type="button" onClick={() => onOpenPosForClient(client.id)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#EDE9FE] px-3 text-xs font-semibold text-[#6D28D9] transition-colors hover:bg-[#DDD6FE]"><ShoppingBag className="h-3.5 w-3.5" />POS</button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t border-[#E1E7F0] px-5 py-2.5 text-[11px] text-[#667085]">Search by name, phone, or formula note to find a client quickly.</div>
+        </section>
       )}
 
       {/* Client Modal */}
