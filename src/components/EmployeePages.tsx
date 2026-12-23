@@ -19,7 +19,7 @@ interface EmployeePagesProps {
   onUpdateAppointment: (id: string, payload: Partial<{ status: AppointmentStatus }>) => Promise<void>;
   onOpenPosForClient: (clientId: string) => void;
   onSelectService: (service: CatalogItem, stylistId: string) => void;
-  onCreateClient: (payload: { name: string; phone: string; email?: string }) => Promise<void>;
+  onCreateClient: (payload: { name: string; phone: string; email?: string }) => Promise<unknown>;
   onProfileUpdated: (user: StaffUser) => void;
   onReportInventory: (payload: { catalog_item_id: string; report_type: InventoryReportType; quantity: number; note: string }) => Promise<void>;
 }

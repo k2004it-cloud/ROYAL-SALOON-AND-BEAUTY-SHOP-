@@ -43,6 +43,12 @@ interface ScheduleViewProps {
     start_time: string;
     notes: string;
   }) => Promise<void>;
+  onCreateClient: (payload: {
+    name: string;
+    phone: string;
+    email?: string;
+    preferred_stylist_id?: string;
+  }) => Promise<Client>;
   onUpdateAppointment: (
     id: string,
     payload: Partial<{
@@ -109,6 +115,7 @@ export function ScheduleView({
   clients,
   catalog,
   onCreateAppointment,
+  onCreateClient,
   onUpdateAppointment,
   onSendToPos,
   onOpenWalkInPos,
@@ -136,6 +143,12 @@ export function ScheduleView({
   const [formNotes, setFormNotes] = useState<string>('');
   const [formError, setFormError] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
+  const [newClientOpen, setNewClientOpen] = useState(false);
+  const [newClientName, setNewClientName] = useState('');
+  const [newClientPhone, setNewClientPhone] = useState('');
+  const [newClientEmail, setNewClientEmail] = useState('');
+  const [newClientSaving, setNewClientSaving] = useState(false);
+  const [newClientError, setNewClientError] = useState('');
 
   // Inspector reschedule state
   const [inspectorError, setInspectorError] = useState<string>('');
@@ -157,6 +170,11 @@ export function ScheduleView({
     setFormTime(prefillTime || openingTime);
     setFormNotes('');
     setFormError('');
+    setNewClientOpen(false);
+    setNewClientName('');
+    setNewClientPhone('');
+    setNewClientEmail('');
+    setNewClientError('');
     setBookingOpen(true);
   };
 
@@ -165,6 +183,54 @@ export function ScheduleView({
     setEditTime(apt.start_time);
     setEditStylist(apt.stylist_id);
     setInspectorError('');
+  };
+
+  const matchingNewClients = useMemo(() => {
+    const nameQuery = newClientName.trim().toLowerCase();
+    const phoneQuery = newClientPhone.replace(/\D/g, '');
+    if (nameQuery.length < 2 && phoneQuery.length < 3) return [];
+    return clients.filter((client) => {
+      const matchesName = nameQuery.length >= 2 && client.name.toLowerCase().includes(nameQuery);
+      const matchesPhone = phoneQuery.length >= 3 && client.phone.replace(/\D/g, '').includes(phoneQuery);
+      return matchesName || matchesPhone;
+    }).slice(0, 5);
+  }, [clients, newClientName, newClientPhone]);
+
+  const handleCreateNewClient = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setNewClientError('');
+    setNewClientSaving(true);
+    try {
+      const name = newClientName.trim();
+      const phone = newClientPhone.trim();
+      const normalizedPhone = phone.replace(/\D/g, '');
+      const existing = clients.find((client) =>
+        client.name.trim().toLowerCase() === name.toLowerCase() ||
+        (normalizedPhone.length >= 3 && client.phone.replace(/\D/g, '') === normalizedPhone)
+      );
+      if (existing) {
+        setFormClientId(existing.id);
+        setNewClientOpen(false);
+        setNewClientError('');
+        return;
+      }
+
+      const created = await onCreateClient({
+        name,
+        phone,
+        email: newClientEmail.trim(),
+        preferred_stylist_id: formStylistId,
+      });
+      setFormClientId(created.id);
+      setNewClientOpen(false);
+      setNewClientName('');
+      setNewClientPhone('');
+      setNewClientEmail('');
+    } catch (err) {
+      setNewClientError(err instanceof Error ? err.message : 'Unable to add client.');
+    } finally {
+      setNewClientSaving(false);
+    }
   };
 
   const handleBookSubmit = async (e: React.FormEvent) => {
@@ -837,7 +903,20 @@ export function ScheduleView({
             <form onSubmit={handleBookSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#344054] mb-1.5">
-                  Client
+                  <span className="flex items-center justify-between gap-3">
+                    <span>Client</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewClientOpen((open) => !open);
+                        setNewClientError('');
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#2563EB] hover:text-[#1D4ED8]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {newClientOpen ? 'Cancel new client' : 'Add New Client'}
+                    </button>
+                  </span>
                 </label>
                 <select
                   value={formClientId}
@@ -845,12 +924,92 @@ export function ScheduleView({
                   className="salon-input w-full px-3 text-sm text-[#14213D]"
                   required
                 >
+                  {clients.length === 0 && <option value="">No client profiles yet</option>}
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.phone})
                     </option>
                   ))}
                 </select>
+
+                {newClientOpen && (
+                  <div className="mt-3 rounded-xl border border-[#DDE6F1] bg-[#F8FAFD] p-3 space-y-3">
+                    <form onSubmit={handleCreateNewClient} className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#344054] mb-1.5">Client Name</label>
+                          <input
+                            type="text"
+                            value={newClientName}
+                            onChange={(event) => setNewClientName(event.target.value)}
+                            required
+                            placeholder="Full name"
+                            className="salon-input w-full px-3 text-sm text-[#14213D]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#344054] mb-1.5">Phone Number</label>
+                          <input
+                            type="tel"
+                            value={newClientPhone}
+                            onChange={(event) => setNewClientPhone(event.target.value)}
+                            required
+                            placeholder="+254..."
+                            className="salon-input w-full px-3 text-sm text-[#14213D]"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#344054] mb-1.5">Email (Optional)</label>
+                        <input
+                          type="email"
+                          value={newClientEmail}
+                          onChange={(event) => setNewClientEmail(event.target.value)}
+                          placeholder="client@example.com"
+                          className="salon-input w-full px-3 text-sm text-[#14213D]"
+                        />
+                      </div>
+
+                      {matchingNewClients.length > 0 && (
+                        <div className="rounded-lg border border-[#DDE6F1] bg-white p-2">
+                          <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#667085]">
+                            Possible existing clients
+                          </p>
+                          {matchingNewClients.map((client) => (
+                            <button
+                              key={client.id}
+                              type="button"
+                              onClick={() => {
+                                setFormClientId(client.id);
+                                setNewClientOpen(false);
+                              }}
+                              className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left hover:bg-[#F4F7FC]"
+                            >
+                              <span>
+                                <span className="block text-xs font-semibold text-[#14213D]">{client.name}</span>
+                                <span className="block text-[10px] text-[#667085]">{client.phone}</span>
+                              </span>
+                              <span className="text-[10px] font-bold text-[#2563EB]">Use client</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {newClientError && (
+                        <p className="text-xs font-semibold text-[#B91C1C]">{newClientError}</p>
+                      )}
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={newClientSaving}
+                          className="h-9 rounded-lg bg-[#2563EB] px-4 text-xs font-bold text-white disabled:opacity-60"
+                        >
+                          {newClientSaving ? 'Saving...' : 'Save & Select Client'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

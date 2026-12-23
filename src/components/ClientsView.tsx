@@ -13,7 +13,7 @@ interface ClientsViewProps {
     email?: string;
     preferred_stylist_id?: string;
     formula_notes?: string;
-  }) => Promise<void>;
+  }) => Promise<unknown>;
   onUpdateClient: (
     id: string,
     payload: Partial<{

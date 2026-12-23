@@ -527,9 +527,10 @@ export default function App() {
     preferred_stylist_id?: string;
     formula_notes?: string;
   }) => {
-    await salonApi.createClient(payload);
+    const response = await salonApi.createClient(payload);
     await refreshData(businessDate);
     showToast('Client profile created');
+    return response.client;
   };
 
   const handleUpdateClient = async (
@@ -918,6 +919,7 @@ export default function App() {
               clients={data.clients}
               catalog={data.catalog}
               onCreateAppointment={handleCreateAppointment}
+              onCreateClient={handleCreateClient}
               onUpdateAppointment={handleUpdateAppointment}
               onSendToPos={handleSendToPos}
               onOpenWalkInPos={() => {
